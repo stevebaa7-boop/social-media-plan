@@ -1,5 +1,1219 @@
+import { useState } from 'react';
+import { AppProvider, useApp } from './store';
+import { ViewType } from './types';
+import {
+  LayoutDashboard, Calendar, Layers, Lightbulb, Edit3,
+  ShieldCheck, Image, Map, Settings, Menu, X, ChevronRight
+} from 'lucide-react';
+
+function Sidebar() {
+  const { state, dispatch } = useApp();
+
+  const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
+    { view: 'dashboard', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
+    { view: 'planning', icon: <Calendar size={20} />, label: 'Planning' },
+    { view: 'series', icon: <Layers size={20} />, label: 'Séries (18)' },
+    { view: 'ideas', icon: <Lightbulb size={20} />, label: 'Bibliothèque' },
+    { view: 'editor', icon: <Edit3 size={20} />, label: 'Rédaction' },
+    { view: 'qa', icon: <ShieldCheck size={20} />, label: 'Check-list QA' },
+    { view: 'visuals', icon: <Image size={20} />, label: 'Visuels' },
+    { view: 'roadmap', icon: <Map size={20} />, label: 'Roadmap' },
+    { view: 'settings', icon: <Settings size={20} />, label: 'Règles' },
+  ];
+
+  return (
+    <aside className={`fixed left-0 top-0 h-full z-40 transition-all duration-300 ${state.sidebarOpen ? 'w-64' : 'w-16'} bg-[#0D1530] border-r border-[#1E2A4A]`}>
+      <div className="flex items-center justify-between p-4 border-b border-[#1E2A4A]">
+        {state.sidebarOpen && (
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#2BD9C5] flex items-center justify-center">
+              <span className="text-[#0A1128] font-bold text-sm">DO</span>
+            </div>
+            <span className="text-white font-semibold text-sm">DailyOps</span>
+          </div>
+        )}
+        <button
+          onClick={() => dispatch({ type: 'TOGGLE_SIDEBAR' })}
+          className="text-[#94A3B8] hover:text-white p-1"
+        >
+          {state.sidebarOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+      </div>
+
+      <nav className="mt-4 px-2 space-y-1">
+        {navItems.map(item => (
+          <button
+            key={item.view}
+            onClick={() => dispatch({ type: 'SET_VIEW', payload: item.view })}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+              state.currentView === item.view
+                ? 'bg-[#2BD9C5]/10 text-[#2BD9C5]'
+                : 'text-[#94A3B8] hover:text-white hover:bg-[#1E2A4A]/50'
+            }`}
+          >
+            {item.icon}
+            {state.sidebarOpen && <span>{item.label}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {state.sidebarOpen && (
+        <div className="absolute bottom-4 left-4 right-4 p-3 bg-[#111C44] rounded-lg border border-[#1E2A4A]">
+          <p className="text-xs text-[#94A3B8]">Principe fondateur</p>
+          <p className="text-xs text-[#2BD9C5] mt-1 font-medium">La plateforme organise, l'humain publie.</p>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function Dashboard() {
+  const { state, dispatch } = useApp();
+  const monthPosts = state.posts.filter(p => p.date.startsWith(state.selectedMonth));
+  const metrics = {
+    total: monthPosts.length,
+    drafts: monthPosts.filter(p => p.status === 'draft').length,
+    ready: monthPosts.filter(p => p.status === 'ready').length,
+    scheduled: monthPosts.filter(p => p.status === 'scheduled').length,
+    published: monthPosts.filter(p => p.status === 'published').length,
+    visualsValidated: monthPosts.filter(p => p.visualStatus === 'model_validated').length,
+    qaComplete: monthPosts.filter(p => p.qaChecks.every(c => c)).length,
+    morningSlots: monthPosts.filter(p => p.slot === 'morning').length,
+    afternoonSlots: monthPosts.filter(p => p.slot === 'afternoon').length,
+  };
+
+  const today = new Date().toISOString().split('T')[0];
+  const nextPost = state.posts
+    .filter(p => p.status !== 'published' && p.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+
+  const attentionPoints: string[] = [];
+  const postsNeedingText = monthPosts.filter(p => !p.platforms.linkedin.text && p.status === 'draft').length;
+  if (postsNeedingText > 0) attentionPoints.push(`${postsNeedingText} posts sans texte LinkedIn`);
+  
+  const postsNeedingVisual = monthPosts.filter(p => p.visualStatus === 'none' && p.status !== 'draft').length;
+  if (postsNeedingVisual > 0) attentionPoints.push(`${postsNeedingVisual} visuels à créer`);
+  
+  const unvalidatedStories = state.fieldStories.filter(fs => fs.toValidate);
+  if (unvalidatedStories.length > 0) attentionPoints.push(`${unvalidatedStories.length} récits terrain à valider (${unvalidatedStories.map(s => s.code).join(', ')})`);
+
+  // Calendar grid for current month
+  const [year, month] = state.selectedMonth.split('-').map(Number);
+  const firstDay = new Date(year, month - 1, 1);
+  const lastDay = new Date(year, month, 0);
+  const daysInMonth = lastDay.getDate();
+  const startDayOfWeek = firstDay.getDay();
+
+  const calendarDays = [];
+  for (let i = 0; i < startDayOfWeek; i++) calendarDays.push(null);
+  for (let i = 1; i <= daysInMonth; i++) calendarDays.push(i);
+
+  const getPostsForDay = (day: number) => {
+    const dateStr = `${state.selectedMonth}-${String(day).padStart(2, '0')}`;
+    return monthPosts.filter(p => p.date === dateStr);
+  };
+
+  const statusColor = (status: string) => {
+    switch (status) {
+      case 'draft': return 'bg-[#F59E0B]/20 text-[#F59E0B]';
+      case 'ready': return 'bg-[#2BD9C5]/20 text-[#2BD9C5]';
+      case 'scheduled': return 'bg-[#3B82F6]/20 text-[#3B82F6]';
+      case 'published': return 'bg-[#10B981]/20 text-[#10B981]';
+      default: return 'bg-gray-500/20 text-gray-400';
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Tableau de bord</h1>
+          <p className="text-[#94A3B8] text-sm mt-1">
+            {new Date(year, month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const d = new Date(year, month - 2, 1);
+              dispatch({ type: 'SET_MONTH', payload: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+            }}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            ← Précédent
+          </button>
+          <button
+            onClick={() => {
+              const d = new Date(year, month, 1);
+              dispatch({ type: 'SET_MONTH', payload: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+            }}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            Suivant →
+          </button>
+        </div>
+      </div>
+
+      {/* Key metrics */}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        {[
+          { label: 'Planifiés', value: metrics.total, color: 'text-white' },
+          { label: 'Brouillons', value: metrics.drafts, color: 'text-[#F59E0B]' },
+          { label: 'Prêts', value: metrics.ready, color: 'text-[#2BD9C5]' },
+          { label: 'Programmés', value: metrics.scheduled, color: 'text-[#3B82F6]' },
+          { label: 'Publiés', value: metrics.published, color: 'text-[#10B981]' },
+          { label: 'Visuels ✓', value: metrics.visualsValidated, color: 'text-[#8B5CF6]' },
+          { label: 'QA 10/10', value: metrics.qaComplete, color: 'text-[#EC4899]' },
+        ].map(m => (
+          <div key={m.label} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+            <p className="text-xs text-[#94A3B8]">{m.label}</p>
+            <p className={`text-2xl font-bold mt-1 ${m.color}`}>{m.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Next post + Attention points */}
+      <div className="grid md:grid-cols-2 gap-4">
+        {/* Next post */}
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Prochain post</h3>
+          {nextPost ? (
+            <div className="space-y-2">
+              <p className="text-white font-medium">{nextPost.title}</p>
+              <div className="flex items-center gap-2">
+                <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColor(nextPost.status)}`}>
+                  {nextPost.status}
+                </span>
+                <span className="text-xs text-[#94A3B8]">{nextPost.date} • {nextPost.slot === 'morning' ? '9h' : 'Après-midi'}</span>
+              </div>
+              <div className="flex items-center gap-2 mt-2">
+                <span className="text-xs text-[#94A3B8]">QA: {nextPost.qaChecks.filter(c => c).length}/10</span>
+                <span className="text-xs text-[#94A3B8]">•</span>
+                <span className="text-xs text-[#94A3B8]">Visuel: {nextPost.visualStatus === 'none' ? '—' : nextPost.visualStatus}</span>
+              </div>
+              <button
+                onClick={() => dispatch({ type: 'SELECT_POST', payload: nextPost.id })}
+                className="mt-3 px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-sm font-medium hover:bg-[#2BD9C5]/90"
+              >
+                Ouvrir →
+              </button>
+            </div>
+          ) : (
+            <p className="text-[#94A3B8] text-sm">Tout est publié ! 🎉</p>
+          )}
+        </div>
+
+        {/* Attention points */}
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Points d'attention</h3>
+          {attentionPoints.length > 0 ? (
+            <ul className="space-y-2">
+              {attentionPoints.map((point, i) => (
+                <li key={i} className="flex items-start gap-2 text-sm text-[#F59E0B]">
+                  <span className="mt-0.5">⚠</span>
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[#10B981] text-sm">✓ Tout est en ordre</p>
+          )}
+        </div>
+      </div>
+
+      {/* Calendar */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#94A3B8] mb-4">Calendrier — {new Date(year, month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h3>
+        <div className="grid grid-cols-7 gap-1">
+          {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(d => (
+            <div key={d} className="text-center text-xs text-[#94A3B8] py-2 font-medium">{d}</div>
+          ))}
+          {calendarDays.map((day, i) => {
+            if (day === null) return <div key={`empty-${i}`} className="aspect-square" />;
+            const dayPosts = getPostsForDay(day);
+            const isToday = `${state.selectedMonth}-${String(day).padStart(2, '0')}` === today;
+            return (
+              <div
+                key={day}
+                className={`aspect-square rounded-lg p-1 border text-xs ${
+                  isToday ? 'border-[#2BD9C5] bg-[#2BD9C5]/5' : 'border-[#1E2A4A] bg-[#0D1530]'
+                }`}
+              >
+                <span className={`text-xs font-medium ${isToday ? 'text-[#2BD9C5]' : 'text-[#94A3B8]'}`}>{day}</span>
+                <div className="mt-0.5 space-y-0.5">
+                  {dayPosts.slice(0, 2).map(p => (
+                    <button
+                      key={p.id}
+                      onClick={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
+                      className={`w-full text-left truncate px-1 py-0.5 rounded text-[10px] ${statusColor(p.status)}`}
+                    >
+                      {p.seriesId.replace(/-/g, ' ').slice(0, 12)}
+                    </button>
+                  ))}
+                  {dayPosts.length > 2 && (
+                    <span className="text-[10px] text-[#94A3B8] px-1">+{dayPosts.length - 2}</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Quick access */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {[
+          { view: 'planning' as ViewType, label: 'Planning', icon: <Calendar size={18} /> },
+          { view: 'ideas' as ViewType, label: 'Idées', icon: <Lightbulb size={18} /> },
+          { view: 'qa' as ViewType, label: 'QA', icon: <ShieldCheck size={18} /> },
+          { view: 'roadmap' as ViewType, label: 'Roadmap', icon: <Map size={18} /> },
+        ].map(item => (
+          <button
+            key={item.view}
+            onClick={() => dispatch({ type: 'SET_VIEW', payload: item.view })}
+            className="flex items-center gap-3 p-4 bg-[#111C44] rounded-xl border border-[#1E2A4A] hover:border-[#2BD9C5]/30 transition-colors"
+          >
+            <div className="text-[#2BD9C5]">{item.icon}</div>
+            <span className="text-sm text-white font-medium">{item.label}</span>
+            <ChevronRight size={14} className="text-[#94A3B8] ml-auto" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Planning() {
+  const { state, dispatch } = useApp();
+  const [year, month] = state.selectedMonth.split('-').map(Number);
+  const monthPosts = state.posts.filter(p => p.date.startsWith(state.selectedMonth));
+  const firstDay = new Date(year, month - 1, 1);
+  const lastDay = new Date(year, month, 0);
+  const daysInMonth = lastDay.getDate();
+
+  const getPostsForDay = (day: number, slot: 'morning' | 'afternoon') => {
+    const dateStr = `${state.selectedMonth}-${String(day).padStart(2, '0')}`;
+    return monthPosts.filter(p => p.date === dateStr && p.slot === slot);
+  };
+
+  const getSeriesColor = (seriesId: string) => {
+    return state.series.find(s => s.id === seriesId)?.color || '#94A3B8';
+  };
+
+  const statusBadge = (status: string) => {
+    const colors: Record<string, string> = {
+      draft: 'bg-[#F59E0B]/20 text-[#F59E0B]',
+      ready: 'bg-[#2BD9C5]/20 text-[#2BD9C5]',
+      scheduled: 'bg-[#3B82F6]/20 text-[#3B82F6]',
+      published: 'bg-[#10B981]/20 text-[#10B981]',
+    };
+    return colors[status] || 'bg-gray-500/20 text-gray-400';
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Planning mensuel</h1>
+          <p className="text-[#94A3B8] text-sm mt-1">
+            {new Date(year, month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })} — {monthPosts.length} posts
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const d = new Date(year, month - 2, 1);
+              dispatch({ type: 'SET_MONTH', payload: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+            }}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            ←
+          </button>
+          <button
+            onClick={() => {
+              const d = new Date(year, month, 1);
+              dispatch({ type: 'SET_MONTH', payload: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+            }}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            →
+          </button>
+        </div>
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap gap-3">
+        {['draft', 'ready', 'scheduled', 'published'].map(s => (
+          <div key={s} className="flex items-center gap-1.5">
+            <span className={`w-2.5 h-2.5 rounded-full ${statusBadge(s).split(' ')[0]}`} />
+            <span className="text-xs text-[#94A3B8] capitalize">{s}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Grid */}
+      <div className="overflow-x-auto">
+        <div className="min-w-[900px]">
+          {/* Header */}
+          <div className="grid grid-cols-[60px_1fr_1fr] gap-px bg-[#1E2A4A] rounded-t-xl overflow-hidden">
+            <div className="bg-[#0D1530] p-3 text-xs text-[#94A3B8] font-medium">Jour</div>
+            <div className="bg-[#0D1530] p-3 text-xs text-[#94A3B8] font-medium text-center">🌅 Matin (9h)</div>
+            <div className="bg-[#0D1530] p-3 text-xs text-[#94A3B8] font-medium text-center">🌇 Après-midi</div>
+          </div>
+
+          {/* Days */}
+          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(day => {
+            const dateStr = `${state.selectedMonth}-${String(day).padStart(2, '0')}`;
+            const dayOfWeek = new Date(year, month - 1, day).getDay();
+            const dayNames = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+            const morningPosts = getPostsForDay(day, 'morning');
+            const afternoonPosts = getPostsForDay(day, 'afternoon');
+
+            return (
+              <div key={day} className="grid grid-cols-[60px_1fr_1fr] gap-px bg-[#1E2A4A] border-b border-[#1E2A4A]">
+                <div className="bg-[#0D1530] p-2 text-center">
+                  <span className="text-xs text-white font-medium">{day}</span>
+                  <span className="block text-[10px] text-[#94A3B8]">{dayNames[dayOfWeek]}</span>
+                </div>
+                <div className="bg-[#0D1530] p-2 min-h-[60px]">
+                  {morningPosts.map(p => (
+                    <button
+                      key={p.id}
+                      onClick={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
+                      className="w-full text-left mb-1 px-2 py-1.5 rounded-lg border border-[#1E2A4A] hover:border-[#2BD9C5]/30 transition-colors"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(p.seriesId) }} />
+                        <span className="text-xs text-white truncate">{p.title.slice(0, 30)}</span>
+                      </div>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{p.status}</span>
+                        <span className="text-[10px] text-[#94A3B8]">QA:{p.qaChecks.filter(c => c).length}/10</span>
+                      </div>
+                    </button>
+                  ))}
+                  {morningPosts.length === 0 && (
+                    <span className="text-[10px] text-[#94A3B8]/50 italic">—</span>
+                  )}
+                </div>
+                <div className="bg-[#0D1530] p-2 min-h-[60px]">
+                  {afternoonPosts.map(p => (
+                    <button
+                      key={p.id}
+                      onClick={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
+                      className="w-full text-left mb-1 px-2 py-1.5 rounded-lg border border-[#1E2A4A] hover:border-[#2BD9C5]/30 transition-colors"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(p.seriesId) }} />
+                        <span className="text-xs text-white truncate">{p.title.slice(0, 30)}</span>
+                      </div>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{p.status}</span>
+                        <span className="text-[10px] text-[#94A3B8]">QA:{p.qaChecks.filter(c => c).length}/10</span>
+                      </div>
+                    </button>
+                  ))}
+                  {afternoonPosts.length === 0 && (
+                    <span className="text-[10px] text-[#94A3B8]/50 italic">—</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Holes detection */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Séries non couvertes ce mois</h3>
+        <div className="flex flex-wrap gap-2">
+          {state.series.filter(s => !s.paused).map(s => {
+            const covered = monthPosts.some(p => p.seriesId === s.id);
+            return (
+              <span
+                key={s.id}
+                className={`px-2 py-1 rounded-lg text-xs ${
+                  covered ? 'bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/20' : 'bg-[#EF4444]/10 text-[#EF4444] border border-[#EF4444]/20'
+                }`}
+              >
+                {s.name} {covered ? '✓' : '✗'}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SeriesView() {
+  const { state } = useApp();
+  const weeklySeries = state.series.filter(s => s.frequency === 'weekly');
+  const biMonthlySeries = state.series.filter(s => s.frequency === 'twice_monthly');
+  const dayNames = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Séries éditoriales</h1>
+        <p className="text-[#94A3B8] text-sm mt-1">18 séries — 7 hebdomadaires, 11 deux fois par mois</p>
+      </div>
+
+      {/* Weekly */}
+      <div>
+        <h2 className="text-lg font-semibold text-white mb-3">Hebdomadaires (7)</h2>
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {weeklySeries.map(s => (
+            <div key={s.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+              <div className="flex items-center gap-2 mb-2">
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
+                <h3 className="text-sm font-medium text-white">{s.name}</h3>
+              </div>
+              <p className="text-xs text-[#94A3B8] mb-2">{s.promise}</p>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 bg-[#2BD9C5]/10 text-[#2BD9C5] rounded text-xs">
+                  {s.fixedDay !== undefined ? dayNames[s.fixedDay] : 'Flexible'}
+                </span>
+                <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{s.pillar}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Bi-monthly */}
+      <div>
+        <h2 className="text-lg font-semibold text-white mb-3">Deux fois par mois (11)</h2>
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {biMonthlySeries.map(s => (
+            <div key={s.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+              <div className="flex items-center gap-2 mb-2">
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
+                <h3 className="text-sm font-medium text-white">{s.name}</h3>
+              </div>
+              <p className="text-xs text-[#94A3B8] mb-2">{s.promise}</p>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 bg-[#8B5CF6]/10 text-[#8B5CF6] rounded text-xs">2×/mois</span>
+                <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{s.pillar}</span>
+                {s.fixedDay !== undefined && (
+                  <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{dayNames[s.fixedDay]}</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Rules reminder */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#2BD9C5]/20">
+        <h3 className="text-sm font-medium text-[#2BD9C5] mb-2">Règles des séries à jour fixe</h3>
+        <ul className="space-y-1 text-xs text-[#94A3B8]">
+          <li>• Root Cause Monday → toujours le lundi. Hors lundi → « Root Cause — Special Edition »</li>
+          <li>• Network Deep Dive → toujours le mardi</li>
+          <li>• DailyOps Minute → toujours le mercredi</li>
+          <li>• Incident Breakdown → toujours le jeudi</li>
+          <li>• Firewall Friday → toujours le vendredi</li>
+          <li>• Week in Review → toujours le samedi</li>
+          <li>• Sunday Ops Tip / Behind DailyOps → alternance le dimanche</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function IdeasLibrary() {
+  const { state, dispatch } = useApp();
+  const [tab, setTab] = useState<'ideas' | 'stories' | 'themes'>('ideas');
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Bibliothèque d'idées</h1>
+        <p className="text-[#94A3B8] text-sm mt-1">Idées, récits terrain et thèmes hebdomadaires</p>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 bg-[#0D1530] p-1 rounded-xl w-fit">
+        {[
+          { key: 'ideas' as const, label: `Idées (${state.ideas.length})` },
+          { key: 'stories' as const, label: `Récits (${state.fieldStories.length})` },
+          { key: 'themes' as const, label: `Thèmes (${state.weeklyThemes.length})` },
+        ].map(t => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`px-4 py-2 rounded-lg text-sm transition-colors ${
+              tab === t.key ? 'bg-[#2BD9C5] text-[#0A1128] font-medium' : 'text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Ideas */}
+      {tab === 'ideas' && (
+        <div className="grid md:grid-cols-2 gap-3">
+          {state.ideas.filter(i => i.status === 'active').map(idea => (
+            <div key={idea.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+              <div className="flex items-start justify-between">
+                <h3 className="text-sm font-medium text-white">{idea.title}</h3>
+                <span className="px-2 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-xs">Idée</span>
+              </div>
+              <p className="text-xs text-[#94A3B8] mt-2">{idea.description}</p>
+              <div className="flex items-center gap-2 mt-3">
+                {idea.seriesId && (
+                  <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">
+                    {state.series.find(s => s.id === idea.seriesId)?.name}
+                  </span>
+                )}
+                <span className="text-xs text-[#94A3B8]">Pas de date — attend sa place</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Field Stories */}
+      {tab === 'stories' && (
+        <div className="space-y-3">
+          {state.fieldStories.map(story => (
+            <div key={story.id} className={`bg-[#111C44] rounded-xl p-4 border ${story.toValidate ? 'border-[#F59E0B]/30' : 'border-[#1E2A4A]'}`}>
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 bg-[#2BD9C5]/10 text-[#2BD9C5] rounded text-xs font-mono">{story.code}</span>
+                    <h3 className="text-sm font-medium text-white">{story.title}</h3>
+                  </div>
+                  <p className="text-xs text-[#94A3B8] mt-1">{story.summary}</p>
+                </div>
+                {story.toValidate && (
+                  <span className="px-2 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-xs">⚠ À valider</span>
+                )}
+              </div>
+              <div className="mt-3 grid md:grid-cols-3 gap-2">
+                <div className="bg-[#0D1530] rounded-lg p-2">
+                  <p className="text-[10px] text-[#94A3B8] font-medium">Faits observés</p>
+                  <p className="text-xs text-white mt-1 line-clamp-2">{story.facts}</p>
+                </div>
+                <div className="bg-[#0D1530] rounded-lg p-2">
+                  <p className="text-[10px] text-[#94A3B8] font-medium">Hypothèse</p>
+                  <p className="text-xs text-white mt-1 line-clamp-2">{story.hypothesis}</p>
+                </div>
+                <div className="bg-[#0D1530] rounded-lg p-2">
+                  <p className="text-[10px] text-[#94A3B8] font-medium">Cause confirmée</p>
+                  <p className={`text-xs mt-1 line-clamp-2 ${story.toValidate ? 'text-[#F59E0B]' : 'text-white'}`}>{story.confirmedCause}</p>
+                </div>
+              </div>
+              {story.limits.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {story.limits.map((limit, i) => (
+                    <span key={i} className="px-1.5 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px]">{limit}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Weekly Themes */}
+      {tab === 'themes' && (
+        <div className="space-y-3">
+          {state.weeklyThemes.map(theme => (
+            <div key={theme.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-[#2BD9C5]/10 flex items-center justify-center">
+                  <span className="text-[#2BD9C5] font-bold text-sm">{theme.name.slice(0, 2)}</span>
+                </div>
+                <div>
+                  <h3 className="text-sm font-medium text-white">Thème : {theme.name}</h3>
+                  <p className="text-xs text-[#94A3B8]">Semaine du {new Date(theme.weekStart).toLocaleDateString('fr-FR')}</p>
+                </div>
+              </div>
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-2">
+                {theme.angles.map((angle, i) => (
+                  <div key={i} className="bg-[#0D1530] rounded-lg p-2">
+                    <p className="text-[10px] text-[#2BD9C5] font-medium">
+                      {state.series.find(s => s.id === angle.seriesId)?.name}
+                    </p>
+                    <p className="text-xs text-white mt-0.5">{angle.angle}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PostEditor() {
+  const { state, dispatch } = useApp();
+  const selectedPost = state.posts.find(p => p.id === state.selectedPostId);
+
+  if (!selectedPost) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="text-center">
+          <Edit3 size={48} className="text-[#94A3B8]/30 mx-auto mb-4" />
+          <p className="text-[#94A3B8]">Sélectionnez un post depuis le Planning ou le Dashboard</p>
+        </div>
+      </div>
+    );
+  }
+
+  const series = state.series.find(s => s.id === selectedPost.seriesId);
+  const qaScore = selectedPost.qaChecks.filter(c => c).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: series?.color }} />
+            <h1 className="text-xl font-bold text-white">{selectedPost.title}</h1>
+          </div>
+          <p className="text-sm text-[#94A3B8] mt-1">
+            {selectedPost.date} • {selectedPost.slot === 'morning' ? '9h (matin)' : 'Après-midi'} • {series?.name}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedPost.status}
+            onChange={(e) => dispatch({ type: 'SET_POST_STATUS', payload: { id: selectedPost.id, status: e.target.value as any } })}
+            className="bg-[#1E2A4A] text-white text-sm rounded-lg px-3 py-1.5 border border-[#2E3A5A]"
+          >
+            <option value="draft">Brouillon</option>
+            <option value="ready">Prêt</option>
+            <option value="scheduled">Programmé</option>
+            <option value="published">Publié</option>
+          </select>
+          <select
+            value={selectedPost.visualStatus}
+            onChange={(e) => dispatch({ type: 'SET_VISUAL_STATUS', payload: { id: selectedPost.id, status: e.target.value as any } })}
+            className="bg-[#1E2A4A] text-white text-sm rounded-lg px-3 py-1.5 border border-[#2E3A5A]"
+          >
+            <option value="none">Visuel : —</option>
+            <option value="brief_ready">Brief prêt</option>
+            <option value="model_validated">Modèle validé</option>
+            <option value="to_redo">À refaire</option>
+          </select>
+        </div>
+      </div>
+
+      {/* QA Score */}
+      <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-sm text-[#94A3B8]">Check-list QA</span>
+          <span className={`text-lg font-bold ${qaScore === 10 ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>{qaScore}/10</span>
+        </div>
+        <div className="w-full bg-[#0D1530] rounded-full h-2">
+          <div
+            className={`h-2 rounded-full transition-all ${qaScore === 10 ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`}
+            style={{ width: `${(qaScore / 10) * 100}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Platform versions */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* LinkedIn */}
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-medium text-[#0A66C2]">LinkedIn</h3>
+            <span className={`text-xs ${
+              selectedPost.platforms.linkedin.charCount >= 850 && selectedPost.platforms.linkedin.charCount <= 1100
+                ? 'text-[#10B981]' : 'text-[#F59E0B]'
+            }`}>
+              {selectedPost.platforms.linkedin.charCount} / 850–1100
+            </span>
+          </div>
+          <textarea
+            value={selectedPost.platforms.linkedin.text}
+            onChange={(e) => dispatch({ type: 'UPDATE_POST_PLATFORM', payload: { id: selectedPost.id, platform: 'linkedin', text: e.target.value } })}
+            className="w-full h-48 bg-[#0D1530] border border-[#1E2A4A] rounded-lg p-3 text-sm text-white resize-none focus:border-[#2BD9C5] focus:outline-none"
+            placeholder="Texte LinkedIn : accroche, contexte, décision, leçon, question..."
+          />
+          {selectedPost.platforms.linkedin.frenchSummary && (
+            <div className="mt-2 p-2 bg-[#0D1530] rounded-lg">
+              <p className="text-[10px] text-[#2BD9C5] font-medium">Résumé FR (premier commentaire)</p>
+              <p className="text-xs text-[#94A3B8] mt-1">{selectedPost.platforms.linkedin.frenchSummary}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Facebook */}
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-medium text-[#1877F2]">Facebook</h3>
+            <span className={`text-xs ${
+              selectedPost.platforms.facebook.charCount >= 100 && selectedPost.platforms.facebook.charCount <= 300
+                ? 'text-[#10B981]' : 'text-[#F59E0B]'
+            }`}>
+              {selectedPost.platforms.facebook.charCount} / 100–300
+            </span>
+          </div>
+          <textarea
+            value={selectedPost.platforms.facebook.text}
+            onChange={(e) => dispatch({ type: 'UPDATE_POST_PLATFORM', payload: { id: selectedPost.id, platform: 'facebook', text: e.target.value } })}
+            className="w-full h-48 bg-[#0D1530] border border-[#1E2A4A] rounded-lg p-3 text-sm text-white resize-none focus:border-[#2BD9C5] focus:outline-none"
+            placeholder="Texte Facebook : court, direct, humain..."
+          />
+          {selectedPost.platforms.facebook.frenchSummary && (
+            <div className="mt-2 p-2 bg-[#0D1530] rounded-lg">
+              <p className="text-[10px] text-[#2BD9C5] font-medium">Résumé FR</p>
+              <p className="text-xs text-[#94A3B8] mt-1">{selectedPost.platforms.facebook.frenchSummary}</p>
+            </div>
+          )}
+        </div>
+
+        {/* X */}
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-medium text-white">X (Thread)</h3>
+            <span className={`text-xs ${
+              selectedPost.platforms.x.charCount <= 280
+                ? 'text-[#10B981]' : 'text-[#EF4444]'
+            }`}>
+              {selectedPost.platforms.x.charCount} / 280 max
+            </span>
+          </div>
+          <textarea
+            value={selectedPost.platforms.x.text}
+            onChange={(e) => dispatch({ type: 'UPDATE_POST_PLATFORM', payload: { id: selectedPost.id, platform: 'x', text: e.target.value } })}
+            className="w-full h-48 bg-[#0D1530] border border-[#1E2A4A] rounded-lg p-3 text-sm text-white resize-none focus:border-[#2BD9C5] focus:outline-none"
+            placeholder="Thread X : 2-3 posts, 280 chars max, une idée par post..."
+          />
+        </div>
+      </div>
+
+      {/* Notes */}
+      <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#94A3B8] mb-2">Notes & sources</h3>
+        <textarea
+          value={selectedPost.notes}
+          onChange={(e) => dispatch({ type: 'UPDATE_POST', payload: { id: selectedPost.id, updates: { notes: e.target.value } } })}
+          className="w-full h-24 bg-[#0D1530] border border-[#1E2A4A] rounded-lg p-3 text-sm text-white resize-none focus:border-[#2BD9C5] focus:outline-none"
+          placeholder="Notes, liens, sources, idées de visuel..."
+        />
+      </div>
+
+      {/* Signature reminder */}
+      <div className="bg-[#0D1530] rounded-xl p-4 border border-[#1E2A4A]">
+        <p className="text-xs text-[#94A3B8]">
+          <span className="text-[#2BD9C5] font-medium">Signature DailyOps :</span>{' '}
+          « Every incident teaches. Every lesson strengthens the infrastructure. »
+        </p>
+        <p className="text-[10px] text-[#94A3B8]/60 mt-1">Réservée aux posts longs (LinkedIn), jamais forcée sur les posts courts.</p>
+      </div>
+    </div>
+  );
+}
+
+function QAChecklistView() {
+  const { state, dispatch } = useApp();
+  const qaChecks = [
+    { id: 1, label: 'Facts confirmed', description: 'Separate observed from assumed. No hypothesis presented as certainty.' },
+    { id: 2, label: 'Anonymization', description: 'No names, IPs, serial numbers, client names, hostnames.' },
+    { id: 3, label: 'Unique angle', description: 'One central lesson. Not trying to say everything at once.' },
+    { id: 4, label: 'LinkedIn format', description: 'Hook, story, analysis, lesson, question. 850–1100 characters.' },
+    { id: 5, label: 'Facebook format', description: 'Short, direct, human. Not a LinkedIn copy-paste.' },
+    { id: 6, label: 'X format', description: 'Each post ≤280 chars. Thread of 2–3 if needed. One idea per post.' },
+    { id: 7, label: 'Visual', description: 'Readable on mobile, accurate, good contrast, logo present, no sensitive data.' },
+    { id: 8, label: 'French comment', description: 'Natural summary, not a mechanical translation.' },
+    { id: 9, label: 'Links & CTA', description: 'Working link, single CTA, no unvalidated promises.' },
+    { id: 10, label: 'Final status', description: 'Move to "Scheduled" only after text and visual validation.' },
+  ];
+  const monthPosts = state.posts.filter(p => p.date.startsWith(state.selectedMonth));
+  const selectedPost = state.selectedPostId ? state.posts.find(p => p.id === state.selectedPostId) : null;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Check-list QA</h1>
+        <p className="text-[#94A3B8] text-sm mt-1">10 contrôles avant publication — rien ne part sans validation</p>
+      </div>
+
+      {selectedPost ? (
+        <div className="space-y-4">
+          <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+            <p className="text-sm text-white font-medium">{selectedPost.title}</p>
+            <p className="text-xs text-[#94A3B8] mt-1">{selectedPost.date} • {selectedPost.slot}</p>
+          </div>
+
+          <div className="space-y-2">
+            {qaChecks.map((check, i) => (
+              <div
+                key={check.id}
+                className={`bg-[#111C44] rounded-xl p-4 border transition-colors ${
+                  selectedPost.qaChecks[i] ? 'border-[#10B981]/30' : 'border-[#1E2A4A]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => dispatch({ type: 'TOGGLE_QA', payload: { postId: selectedPost.id, checkIndex: i } })}
+                      className={`w-6 h-6 rounded-md border-2 flex items-center justify-center transition-colors ${
+                        selectedPost.qaChecks[i]
+                          ? 'bg-[#10B981] border-[#10B981]'
+                          : 'border-[#94A3B8] hover:border-[#2BD9C5]'
+                      }`}
+                    >
+                      {selectedPost.qaChecks[i] && <span className="text-white text-xs">✓</span>}
+                    </button>
+                    <div>
+                      <p className={`text-sm font-medium ${selectedPost.qaChecks[i] ? 'text-[#10B981]' : 'text-white'}`}>
+                        {check.label}
+                      </p>
+                      <p className="text-xs text-[#94A3B8]">{check.description}</p>
+                    </div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded text-xs ${
+                    selectedPost.qaChecks[i] ? 'bg-[#10B981]/10 text-[#10B981]' : 'bg-[#F59E0B]/10 text-[#F59E0B]'
+                  }`}>
+                    {selectedPost.qaChecks[i] ? 'Fait' : 'À faire'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-[#94A3B8]">Progression</span>
+              <span className={`text-2xl font-bold ${selectedPost.qaChecks.every(c => c) ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>
+                {selectedPost.qaChecks.filter(c => c).length}/10
+              </span>
+            </div>
+            <div className="w-full bg-[#0D1530] rounded-full h-3 mt-2">
+              <div
+                className={`h-3 rounded-full transition-all ${selectedPost.qaChecks.every(c => c) ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`}
+                style={{ width: `${(selectedPost.qaChecks.filter(c => c).length / 10) * 100}%` }}
+              />
+            </div>
+            {selectedPost.qaChecks.every(c => c) && (
+              <p className="text-sm text-[#10B981] mt-2 font-medium">✓ Prêt à publier — à la main, par Steve.</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-[#94A3B8] text-sm">Sélectionnez un post pour voir sa check-list QA.</p>
+          <div className="grid md:grid-cols-2 gap-3">
+            {monthPosts.filter(p => p.status !== 'published').slice(0, 8).map(post => {
+              const score = post.qaChecks.filter(c => c).length;
+              return (
+                <button
+                  key={post.id}
+                  onClick={() => dispatch({ type: 'SELECT_POST', payload: post.id })}
+                  className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A] text-left hover:border-[#2BD9C5]/30 transition-colors"
+                >
+                  <p className="text-sm text-white font-medium truncate">{post.title}</p>
+                  <div className="flex items-center justify-between mt-2">
+                    <span className="text-xs text-[#94A3B8]">{post.date}</span>
+                    <span className={`text-sm font-bold ${score === 10 ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>{score}/10</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VisualSystem() {
+  const editorialCases = [
+    { id: 1, name: 'Annonce de marque', bg: '#0A1128', accent: '#2BD9C5', desc: 'Logo centré, fond sombre, label teal' },
+    { id: 2, name: 'Incident technique', bg: '#0A1128', accent: '#EF4444', desc: 'Diagramme simplifié, indicateur d\'alerte' },
+    { id: 3, name: 'Commande ou outil', bg: '#111C44', accent: '#2BD9C5', desc: 'Terminal mockup, commande en surbrillance' },
+    { id: 4, name: 'Récit humain', bg: '#0A1128', accent: '#8B5CF6', desc: 'Portrait stylisé, citation, fond sombre' },
+    { id: 5, name: 'Cybersécurité', bg: '#0A1128', accent: '#F59E0B', desc: 'Shield icon, règle firewall, ambre' },
+    { id: 6, name: 'Réseau', bg: '#0A1128', accent: '#3B82F6', desc: 'Topologie simplifiée, flux de données' },
+    { id: 7, name: 'Carrousel pédagogique', bg: '#111C44', accent: '#2BD9C5', desc: 'Slides 1080x1080, progression logique' },
+    { id: 8, name: 'Récapitulatif hebdo', bg: '#0A1128', accent: '#6366F1', desc: 'Grille de highlights, fond nuit' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Système visuel</h1>
+        <p className="text-[#94A3B8] text-sm mt-1">8 cas éditoriaux • 1080×1080 • Fond sombre par défaut</p>
+      </div>
+
+      {/* Color palette */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Charte couleur</h3>
+        <div className="flex flex-wrap gap-4">
+          {[
+            { color: '#0A1128', name: 'Fond principal', hex: '#0A1128' },
+            { color: '#111C44', name: 'Variante nuit', hex: '#111C44' },
+            { color: '#2BD9C5', name: 'Teal accent', hex: '#2BD9C5' },
+            { color: '#94A3B8', name: 'Gris-bleu', hex: '#94A3B8' },
+            { color: '#FFFFFF', name: 'Blanc texte', hex: '#FFFFFF' },
+            { color: '#EF4444', name: 'Alerte rouge', hex: '#EF4444' },
+            { color: '#F59E0B', name: 'Ambre warning', hex: '#F59E0B' },
+          ].map(c => (
+            <div key={c.hex} className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg border border-[#1E2A4A]" style={{ backgroundColor: c.color }} />
+              <div>
+                <p className="text-xs text-white">{c.name}</p>
+                <p className="text-[10px] text-[#94A3B8] font-mono">{c.hex}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Editorial cases */}
+      <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-3">
+        {editorialCases.map(ec => (
+          <div key={ec.id} className="bg-[#111C44] rounded-xl border border-[#1E2A4A] overflow-hidden">
+            <div className="h-24 flex items-center justify-center" style={{ backgroundColor: ec.bg }}>
+              <div className="w-12 h-12 rounded-lg border-2 flex items-center justify-center" style={{ borderColor: ec.accent }}>
+                <span className="text-xs font-bold" style={{ color: ec.accent }}>{ec.id}</span>
+              </div>
+            </div>
+            <div className="p-3">
+              <h4 className="text-sm font-medium text-white">{ec.name}</h4>
+              <p className="text-xs text-[#94A3B8] mt-1">{ec.desc}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Template specs */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#2BD9C5]/20">
+        <h3 className="text-sm font-medium text-[#2BD9C5] mb-3">Template validé</h3>
+        <div className="grid md:grid-cols-3 gap-4">
+          <div>
+            <p className="text-xs text-[#94A3B8] font-medium">Format</p>
+            <p className="text-sm text-white mt-1">Carré 1080 × 1080</p>
+          </div>
+          <div>
+            <p className="text-xs text-[#94A3B8] font-medium">Fond</p>
+            <p className="text-sm text-white mt-1">#0A1128 (défaut) / #111C44 (nuit)</p>
+          </div>
+          <div>
+            <p className="text-xs text-[#94A3B8] font-medium">Labels</p>
+            <p className="text-sm text-white mt-1">Teal, blanc ou gris-bleu uniquement</p>
+          </div>
+        </div>
+        <div className="mt-4 p-3 bg-[#0D1530] rounded-lg">
+          <p className="text-xs text-[#F59E0B]">⚠ Rappel : vérifier chaque image générée (texte, commandes, absence d'identifiants sensibles). Un prompt est un brief, pas une preuve.</p>
+        </div>
+      </div>
+
+      {/* Visual statuses */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Statuts visuels</h3>
+        <div className="flex flex-wrap gap-3">
+          {[
+            { status: 'brief_ready', label: 'Brief prêt', color: '#F59E0B' },
+            { status: 'model_validated', label: 'Modèle validé', color: '#10B981' },
+            { status: 'to_redo', label: 'À refaire', color: '#EF4444' },
+          ].map(s => (
+            <div key={s.status} className="flex items-center gap-2 px-3 py-2 bg-[#0D1530] rounded-lg">
+              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
+              <span className="text-sm text-white">{s.label}</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-[#94A3B8] mt-3">Un visuel validé sert pour les trois plateformes (LinkedIn, Facebook, X).</p>
+      </div>
+    </div>
+  );
+}
+
+function RoadmapView() {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Roadmap</h1>
+        <p className="text-[#94A3B8] text-sm mt-1">Construction par versions — chaque version est utilisable seule</p>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        {/* Launch roadmap */}
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-[#2BD9C5] mb-4">Roadmap lancement</h3>
+          <div className="space-y-4">
+            {[
+              { version: 'V1', title: 'Le Sheet, en mieux', date: '30 nov – 6 déc', status: 'active', desc: 'Dashboard, planning, bibliothèque, rédaction par plateforme. Import du Sheet tel quel.' },
+              { version: 'V2', title: 'Le programme automatique', date: '7 – 10 déc', status: 'next', desc: 'Génération du mois, détection des trous, rappel à 8h50 conditionnel.' },
+              { version: 'V3', title: 'La mesure', date: '11 – 13 déc', status: 'planned', desc: 'Saisie engagement, comparaison matin/soir, comparaison formats, enseignements.' },
+              { version: 'V4', title: 'Les idées', date: 'Cycle suivant', status: 'planned', desc: 'Suggestions à partir des récits et thèmes, sans jamais imposer un sujet.' },
+            ].map(v => (
+              <div key={v.version} className={`p-3 rounded-lg border ${
+                v.status === 'active' ? 'border-[#2BD9C5]/30 bg-[#2BD9C5]/5' :
+                v.status === 'next' ? 'border-[#3B82F6]/30 bg-[#3B82F6]/5' :
+                'border-[#1E2A4A] bg-[#0D1530]'
+              }`}>
+                <div className="flex items-center gap-2">
+                  <span className={`px-2 py-0.5 rounded text-xs font-bold ${
+                    v.status === 'active' ? 'bg-[#2BD9C5] text-[#0A1128]' :
+                    v.status === 'next' ? 'bg-[#3B82F6] text-white' :
+                    'bg-[#1E2A4A] text-[#94A3B8]'
+                  }`}>{v.version}</span>
+                  <span className="text-sm text-white font-medium">{v.title}</span>
+                </div>
+                <p className="text-xs text-[#94A3B8] mt-1">{v.date}</p>
+                <p className="text-xs text-[#94A3B8] mt-2">{v.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Field stories roadmap */}
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-[#8B5CF6] mb-4">Roadmap récits terrain</h3>
+          <div className="space-y-3">
+            {[
+              { phase: 'Phase 1', title: 'Valider FS-08 et FS-09', desc: 'Confirmer les faits FortiGate et Cisco FTD avant publication.' },
+              { phase: 'Phase 2', title: 'Textes complets FS-01 à FS-07', desc: 'Rédiger les versions LinkedIn, Facebook, X pour chaque récit validé.' },
+              { phase: 'Phase 3', title: 'Visuels des récits', desc: 'Générer et valider les visuels pour chaque field story.' },
+              { phase: 'Phase 4', title: 'Planification', desc: 'Placer les récits dans le calendrier selon les séries adaptées.' },
+            ].map(p => (
+              <div key={p.phase} className="p-3 rounded-lg border border-[#1E2A4A] bg-[#0D1530]">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 bg-[#8B5CF6]/10 text-[#8B5CF6] rounded text-xs font-bold">{p.phase}</span>
+                  <span className="text-sm text-white font-medium">{p.title}</span>
+                </div>
+                <p className="text-xs text-[#94A3B8] mt-1">{p.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Measurement section */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Mesure après publication</h3>
+        <div className="grid md:grid-cols-3 lg:grid-cols-6 gap-3">
+          {['Impressions', 'Portée', 'Clics', 'Commentaires', 'Partages', 'Sauvegardes'].map(m => (
+            <div key={m} className="bg-[#0D1530] rounded-lg p-3 text-center">
+              <p className="text-xs text-[#94A3B8]">{m}</p>
+              <p className="text-lg font-bold text-[#94A3B8]/30 mt-1">—</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-[#94A3B8] mt-3">Comparer les formats et les horaires (matin vs soir) pour décider, preuves à l'appui.</p>
+      </div>
+
+      {/* Principles reminder */}
+      <div className="bg-[#0D1530] rounded-xl p-5 border border-[#2BD9C5]/20">
+        <h3 className="text-sm font-medium text-[#2BD9C5] mb-3">Principes non négociables</h3>
+        <ul className="space-y-2 text-xs text-[#94A3B8]">
+          <li>• <span className="text-white">Publication manuelle uniquement.</span> Aucun post ne part tout seul.</li>
+          <li>• <span className="text-white">La plateforme propose, Steve décide.</span> Les idées viennent de Steve.</li>
+          <li>• <span className="text-white">Pas de contenu inventé.</span> Si une info manque, la case reste « à valider ».</li>
+          <li>• <span className="text-white">Pas de remplissage artificiel.</span> La qualité passe avant le volume.</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function SettingsView() {
+  const { state } = useApp();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Règles de la maison</h1>
+        <p className="text-[#94A3B8] text-sm mt-1">Non négociables — socle de la plateforme</p>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        {[
+          { title: 'Publication manuelle', desc: 'Aucun post ne part tout seul. La plateforme prépare le brouillon, l\'humain clique sur Publier.', icon: '🖐' },
+          { title: 'Brouillon jusqu\'à validation', desc: 'Idée → Brouillon → Prêt → Programmé → Publié. On ne passe à Prêt que quand tout est validé.', icon: '📝' },
+          { title: 'Un post par jour à 9h', desc: 'Le créneau du matin est l\'ancre. L\'après-midi absorbe les chevauchements.', icon: '⏰' },
+          { title: 'Séries à jour fixe', desc: 'Root Cause le lundi, Network le mardi, DailyOps le mercredi, Incident le jeudi, Firewall le vendredi, Review le samedi.', icon: '📅' },
+          { title: 'Fréquences respectées', desc: '7 séries hebdo, 11 séries 2×/mois. 50 emplacements/mois max. Pas de remplissage forcé.', icon: '📊' },
+          { title: 'Anglais par défaut', desc: 'Posts en anglais. Résumé français en premier commentaire sur Facebook et LinkedIn.', icon: '🌐' },
+          { title: 'Longueurs par plateforme', desc: 'LinkedIn : 850–1100 chars. X : 280 chars/post, thread 2–3. Facebook : court et direct.', icon: '📏' },
+          { title: 'Rigueur des récits', desc: 'Anonymiser. Séparer faits/hypothèses/cause. Ne jamais inventer de captures ou métriques.', icon: '🔒' },
+          { title: 'Pas de remplissage', desc: 'Si une case est vide, elle reste vide. La qualité passe avant le volume.', icon: '✨' },
+          { title: 'Charte visuelle', desc: 'Fond #0A1128, accent teal #2BD9C5, labels teal/blanc/gris-bleu. Rouge et ambre pour alertes uniquement.', icon: '🎨' },
+        ].map(rule => (
+          <div key={rule.title} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+            <div className="flex items-start gap-3">
+              <span className="text-xl">{rule.icon}</span>
+              <div>
+                <h3 className="text-sm font-medium text-white">{rule.title}</h3>
+                <p className="text-xs text-[#94A3B8] mt-1">{rule.desc}</p>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Workflow */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-[#2BD9C5] mb-4">Flux de travail</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {['Capturer', 'Planifier', 'Rédiger', 'Illustrer', 'Contrôler', 'Valider', 'Publier (main)', 'Mesurer'].map((step, i) => (
+            <div key={step} className="flex items-center gap-2">
+              <div className="px-3 py-2 bg-[#0D1530] rounded-lg border border-[#1E2A4A]">
+                <span className="text-xs text-[#2BD9C5] font-bold">{i + 1}</span>
+                <span className="text-xs text-white ml-2">{step}</span>
+              </div>
+              {i < 7 && <span className="text-[#94A3B8]">→</span>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Data ownership */}
+      <div className="bg-[#0D1530] rounded-xl p-5 border border-[#2BD9C5]/20">
+        <h3 className="text-sm font-medium text-[#2BD9C5] mb-2">Les données appartiennent à Steve</h3>
+        <p className="text-xs text-[#94A3B8]">Tout s'exporte en CSV ou Markdown, tout se réimporte. La plateforme est un outil, pas une prison.</p>
+      </div>
+    </div>
+  );
+}
+
+function MainContent() {
+  const { state } = useApp();
+
+  const views: Record<ViewType, React.ReactNode> = {
+    dashboard: <Dashboard />,
+    planning: <Planning />,
+    series: <SeriesView />,
+    ideas: <IdeasLibrary />,
+    editor: <PostEditor />,
+    qa: <QAChecklistView />,
+    visuals: <VisualSystem />,
+    roadmap: <RoadmapView />,
+    settings: <SettingsView />,
+  };
+
+  return (
+    <main className={`transition-all duration-300 ${state.sidebarOpen ? 'ml-64' : 'ml-16'} min-h-screen bg-[#0A1128] p-6`}>
+      {views[state.currentView]}
+    </main>
+  );
+}
+
+function AppContent() {
+  return (
+    <div className="min-h-screen bg-[#0A1128]">
+      <Sidebar />
+      <MainContent />
+    </div>
+  );
+}
+
 export default function App() {
   return (
-    <div/>
+    <AppProvider>
+      <AppContent />
+    </AppProvider>
   );
 }
