@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AppProvider, useApp, getMonthPosts, getPostMetrics } from './store';
 import { ViewType } from './types';
 import { QA_CHECKS } from './data/initialData';
 import { comparePosts, detectGaps } from './lib/generateProgram';
 import { formatMonthFr, todayISO } from './lib/date';
+import { parseState, serializeState } from './lib/storage';
+import { downloadText } from './lib/files';
+import { monthToMarkdown } from './lib/exportMarkdown';
 import {
   LayoutDashboard, Calendar, Layers, Lightbulb, Edit3,
   ShieldCheck, Image, Map, Settings, Menu, X, ChevronRight,
-  Sparkles, AlertTriangle, CheckCircle2
+  Sparkles, AlertTriangle, CheckCircle2,
+  Download, Upload, RotateCcw, Database
 } from 'lucide-react';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -1191,19 +1195,19 @@ function RoadmapView() {
           <h3 className="text-sm font-medium text-[#2BD9C5] mb-4">Roadmap lancement</h3>
           <div className="space-y-4">
             {[
-              { version: 'V1', title: 'Le Sheet, en mieux', date: '30 nov – 6 déc', status: 'active', desc: 'Dashboard, planning, bibliothèque, rédaction par plateforme. Import du Sheet tel quel.' },
-              { version: 'V2', title: 'Le programme automatique', date: '7 – 10 déc', status: 'next', desc: 'Génération du mois, détection des trous, rappel à 8h50 conditionnel.' },
-              { version: 'V3', title: 'La mesure', date: '11 – 13 déc', status: 'planned', desc: 'Saisie engagement, comparaison matin/soir, comparaison formats, enseignements.' },
-              { version: 'V4', title: 'Les idées', date: 'Cycle suivant', status: 'planned', desc: 'Suggestions à partir des récits et thèmes, sans jamais imposer un sujet.' },
+              { version: 'V1', title: 'Le Sheet, en mieux', date: '30 nov – 6 déc', status: 'done', desc: 'Dashboard, planning, bibliothèque, rédaction par plateforme. Import du Sheet tel quel.' },
+              { version: 'V2', title: 'Le programme automatique', date: '7 – 10 déc', status: 'done', desc: 'Génération du mois, détection des trous, persistance locale, export/import JSON et Markdown.' },
+              { version: 'V3', title: 'La mesure', date: 'Cycle suivant', status: 'next', desc: 'Saisie engagement, comparaison matin/soir, comparaison formats, enseignements.' },
+              { version: 'V4', title: 'Les idées', date: 'À définir', status: 'planned', desc: 'Suggestions à partir des récits et thèmes, sans jamais imposer un sujet.' },
             ].map(v => (
               <div key={v.version} className={`p-3 rounded-lg border ${
-                v.status === 'active' ? 'border-[#2BD9C5]/30 bg-[#2BD9C5]/5' :
+                v.status === 'done' ? 'border-[#10B981]/30 bg-[#10B981]/5' :
                 v.status === 'next' ? 'border-[#3B82F6]/30 bg-[#3B82F6]/5' :
                 'border-[#1E2A4A] bg-[#0D1530]'
               }`}>
                 <div className="flex items-center gap-2">
                   <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                    v.status === 'active' ? 'bg-[#2BD9C5] text-[#0A1128]' :
+                    v.status === 'done' ? 'bg-[#10B981] text-[#0A1128]' :
                     v.status === 'next' ? 'bg-[#3B82F6] text-white' :
                     'bg-[#1E2A4A] text-[#94A3B8]'
                   }`}>{v.version}</span>
@@ -1268,6 +1272,46 @@ function RoadmapView() {
 
 function SettingsView() {
   const { state, dispatch } = useApp();
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExportJson = () => {
+    const raw = serializeState({
+      posts: state.posts,
+      series: state.series,
+      ideas: state.ideas,
+      fieldStories: state.fieldStories,
+      weeklyThemes: state.weeklyThemes,
+      selectedMonth: state.selectedMonth,
+      autoGenerate: state.autoGenerate,
+    });
+    downloadText(`dailyops-backup-${todayISO()}.json`, raw, 'application/json');
+    setImportMessage('Backup JSON exporté.');
+  };
+
+  const handleExportMarkdown = () => {
+    const markdown = monthToMarkdown(state.selectedMonth, state.posts, state.series, state.weeklyThemes);
+    downloadText(`dailyops-planning-${state.selectedMonth}.md`, markdown, 'text/markdown');
+    setImportMessage('Planning Markdown exporté.');
+  };
+
+  const handleImport = async (file: File) => {
+    const text = await file.text();
+    const parsed = parseState(text);
+    if (!parsed) {
+      setImportMessage('Fichier invalide ou version incompatible.');
+      return;
+    }
+    dispatch({ type: 'IMPORT_STATE', payload: parsed });
+    setImportMessage(`Import réussi : ${parsed.posts.length} posts restaurés.`);
+  };
+
+  const handleReset = () => {
+    if (window.confirm('Supprimer les données locales et repartir du programme généré ?')) {
+      dispatch({ type: 'RESET_STATE' });
+      setImportMessage('Données réinitialisées.');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -1302,6 +1346,71 @@ function SettingsView() {
           <div className="bg-[#0D1530] rounded-lg p-2">Après-midi : 2 passages/mois par série bimensuelle</div>
           <div className="bg-[#0D1530] rounded-lg p-2">Hors jour fixe : renommage automatique « Special Edition »</div>
         </div>
+      </div>
+
+      {/* Data & backup */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-lg bg-[#2BD9C5]/10 flex items-center justify-center shrink-0">
+            <Database size={18} className="text-[#2BD9C5]" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-medium text-white">Données et sauvegarde</h3>
+            <p className="text-xs text-[#94A3B8] mt-1">
+              Tout est enregistré dans ce navigateur (localStorage, clé <code className="text-[#2BD9C5]">dailyops.content-plan.v1</code>).
+              Rien n'est envoyé sur un serveur. Exporte un backup JSON pour changer d'appareil ou sécuriser ton travail.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid md:grid-cols-3 gap-2">
+          <button
+            onClick={handleExportJson}
+            className="flex items-center justify-center gap-2 px-3 py-2 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-sm font-medium hover:bg-[#2BD9C5]/90"
+          >
+            <Download size={15} /> Backup JSON
+          </button>
+          <button
+            onClick={handleExportMarkdown}
+            className="flex items-center justify-center gap-2 px-3 py-2 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            <Download size={15} /> Planning Markdown
+          </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center justify-center gap-2 px-3 py-2 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            <Upload size={15} /> Importer un backup
+          </button>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void handleImport(file);
+            event.target.value = '';
+          }}
+        />
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[#94A3B8]">
+            Le JSON est ré-importable. Le Markdown est une version lisible, en lecture seule.
+          </p>
+          <button
+            onClick={handleReset}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#EF4444]/10 text-[#EF4444] border border-[#EF4444]/20 rounded-lg text-xs hover:bg-[#EF4444]/20"
+          >
+            <RotateCcw size={13} /> Réinitialiser
+          </button>
+        </div>
+
+        {importMessage && (
+          <p className="mt-3 text-xs text-[#2BD9C5] bg-[#0D1530] rounded-lg px-3 py-2">{importMessage}</p>
+        )}
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">

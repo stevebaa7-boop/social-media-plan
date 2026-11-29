@@ -7,6 +7,10 @@ export const WEEKDAY_NAMES_EN = [
 
 export const WEEKDAY_SHORT_FR = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 
+export const WEEKDAY_NAMES_FR = [
+  'Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi',
+];
+
 export function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }

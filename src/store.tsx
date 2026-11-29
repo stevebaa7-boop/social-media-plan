@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useReducer, useRef, ReactNode } from 'react';
 import { Post, Series, Idea, FieldStory, WeeklyTheme, ViewType, PostStatus, VisualStatus } from './types';
 import { SERIES, INITIAL_POSTS, FIELD_STORIES, WEEKLY_THEMES, IDEAS } from './data/initialData';
 import {
@@ -9,6 +9,7 @@ import {
   titleForSlot,
 } from './lib/generateProgram';
 import { todayISO } from './lib/date';
+import { clearState, loadState, saveState, PersistedState } from './lib/storage';
 
 interface AppState {
   posts: Post[];
@@ -37,20 +38,36 @@ type Action =
   | { type: 'GENERATE_MONTH'; payload?: string }
   | { type: 'ADD_IDEA'; payload: Idea }
   | { type: 'UPDATE_SERIES'; payload: { id: string; updates: Partial<Series> } }
-  | { type: 'MOVE_POST'; payload: { id: string; newDate: string; newSlot: 'morning' | 'afternoon' } };
+  | { type: 'MOVE_POST'; payload: { id: string; newDate: string; newSlot: 'morning' | 'afternoon' } }
+  | { type: 'RESET_STATE' }
+  | { type: 'IMPORT_STATE'; payload: PersistedState };
 
-const initialState: AppState = {
-  posts: INITIAL_POSTS,
-  series: SERIES,
-  ideas: IDEAS,
-  fieldStories: FIELD_STORIES,
-  weeklyThemes: WEEKLY_THEMES,
-  currentView: 'dashboard',
-  selectedMonth: '2026-12',
-  selectedPostId: null,
-  sidebarOpen: true,
-  autoGenerate: true,
-};
+function defaultState(): AppState {
+  return {
+    posts: INITIAL_POSTS,
+    series: SERIES,
+    ideas: IDEAS,
+    fieldStories: FIELD_STORIES,
+    weeklyThemes: WEEKLY_THEMES,
+    currentView: 'dashboard',
+    selectedMonth: '2026-12',
+    selectedPostId: null,
+    sidebarOpen: true,
+    autoGenerate: true,
+  };
+}
+
+function toPersisted(state: AppState): PersistedState {
+  return {
+    posts: state.posts,
+    series: state.series,
+    ideas: state.ideas,
+    fieldStories: state.fieldStories,
+    weeklyThemes: state.weeklyThemes,
+    selectedMonth: state.selectedMonth,
+    autoGenerate: state.autoGenerate,
+  };
+}
 
 /** Fills the missing slots of a month without touching existing posts. */
 function withMonthProgram(state: AppState, month: string): AppState {
@@ -58,6 +75,22 @@ function withMonthProgram(state: AppState, month: string): AppState {
   const posts = ensureMonthPosts(state.posts, month, state.series, state.weeklyThemes);
   if (posts === state.posts) return state;
   return { ...state, posts };
+}
+
+/** Restores the last local session, then completes its month if needed. */
+function createInitialState(_initial: null): AppState {
+  const base = defaultState();
+  const persisted = loadState();
+  if (!persisted) return base;
+
+  const merged: AppState = {
+    ...base,
+    ...persisted,
+    currentView: 'dashboard',
+    selectedPostId: null,
+    sidebarOpen: base.sidebarOpen,
+  };
+  return merged.autoGenerate ? withMonthProgram(merged, merged.selectedMonth) : merged;
 }
 
 function reducer(state: AppState, action: Action): AppState {
@@ -163,6 +196,20 @@ function reducer(state: AppState, action: Action): AppState {
         }),
       };
     }
+    case 'RESET_STATE': {
+      clearState();
+      return { ...defaultState(), sidebarOpen: state.sidebarOpen };
+    }
+    case 'IMPORT_STATE': {
+      const imported: AppState = {
+        ...defaultState(),
+        ...action.payload,
+        currentView: 'dashboard',
+        selectedPostId: null,
+        sidebarOpen: state.sidebarOpen,
+      };
+      return imported.autoGenerate ? withMonthProgram(imported, imported.selectedMonth) : imported;
+    }
     default:
       return state;
   }
@@ -174,7 +221,38 @@ const AppContext = createContext<{
 } | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [state, dispatch] = useReducer(reducer, null, createInitialState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // Debounced local save: one write once the user stops typing.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveState(toPersisted(stateRef.current));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [
+    state.posts,
+    state.series,
+    state.ideas,
+    state.fieldStories,
+    state.weeklyThemes,
+    state.selectedMonth,
+    state.autoGenerate,
+  ]);
+
+  // Flush on tab close / unmount so the last change is not lost.
+  useEffect(() => {
+    const flush = () => {
+      saveState(toPersisted(stateRef.current));
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, []);
+
   return (
     <AppContext.Provider value={{ state, dispatch }}>
       {children}

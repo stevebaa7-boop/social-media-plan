@@ -1,0 +1,130 @@
+import { FIELD_STORIES, IDEAS, INITIAL_POSTS, SERIES, WEEKLY_THEMES } from '../src/data/initialData';
+import {
+  clearState,
+  loadState,
+  parseState,
+  saveState,
+  serializeState,
+  STORAGE_KEY,
+  STORAGE_VERSION,
+} from '../src/lib/storage';
+import type { PersistedState } from '../src/lib/storage';
+import { monthToMarkdown } from '../src/lib/exportMarkdown';
+
+let failures = 0;
+
+function check(name: string, condition: boolean) {
+  if (condition) {
+    console.log(`  OK   ${name}`);
+  } else {
+    failures += 1;
+    console.log(`  FAIL ${name}`);
+  }
+}
+
+const fixture: PersistedState = {
+  posts: INITIAL_POSTS,
+  series: SERIES,
+  ideas: IDEAS,
+  fieldStories: FIELD_STORIES,
+  weeklyThemes: WEEKLY_THEMES,
+  selectedMonth: '2026-12',
+  autoGenerate: true,
+};
+
+const raw = serializeState(fixture);
+
+console.log('Storage round-trip');
+
+const restored = parseState(raw);
+check('serialize -> parse returns a state', restored !== null);
+check('posts restored', restored?.posts.length === fixture.posts.length);
+check('series restored', restored?.series.length === fixture.series.length);
+check('ideas restored', restored?.ideas.length === fixture.ideas.length);
+check('field stories restored', restored?.fieldStories.length === fixture.fieldStories.length);
+check('weekly themes restored', restored?.weeklyThemes.length === fixture.weeklyThemes.length);
+check('selected month restored', restored?.selectedMonth === fixture.selectedMonth);
+check('auto-generate flag restored', restored?.autoGenerate === fixture.autoGenerate);
+check('post ids identical', restored?.posts.map((post) => post.id).join('|') === fixture.posts.map((post) => post.id).join('|'));
+check('post texts identical', restored?.posts[0]?.platforms.linkedin.text === fixture.posts[0]?.platforms.linkedin.text);
+check('serialized payload is versioned', JSON.parse(raw).version === STORAGE_VERSION);
+check('serialized payload has savedAt', typeof JSON.parse(raw).savedAt === 'string');
+
+console.log('');
+console.log('Rejected inputs');
+
+check('null input', parseState(null) === null);
+check('empty string', parseState('') === null);
+check('invalid JSON', parseState('{ not json') === null);
+check('JSON array instead of object', parseState('[]') === null);
+check('wrong version', parseState(JSON.stringify({ ...JSON.parse(raw), version: STORAGE_VERSION + 1 })) === null);
+check('missing version', parseState(JSON.stringify({ ...JSON.parse(raw), version: undefined })) === null);
+check('bad selected month', parseState(JSON.stringify({ ...JSON.parse(raw), selectedMonth: '2026/12' })) === null);
+check('non-boolean auto-generate', parseState(JSON.stringify({ ...JSON.parse(raw), autoGenerate: 'yes' })) === null);
+check('posts not an array', parseState(JSON.stringify({ ...JSON.parse(raw), posts: {} })) === null);
+
+const tampered = JSON.parse(raw);
+tampered.posts[0].slot = 'evening';
+check('invalid slot rejected', parseState(JSON.stringify(tampered)) === null);
+
+const missingPlatform = JSON.parse(raw);
+delete missingPlatform.posts[0].platforms.x;
+check('missing platform rejected', parseState(JSON.stringify(missingPlatform)) === null);
+
+const missingSeriesField = JSON.parse(raw);
+delete missingSeriesField.series[0].paused;
+check('invalid series rejected', parseState(JSON.stringify(missingSeriesField)) === null);
+
+console.log('');
+console.log('localStorage cycle');
+
+// Minimal window/localStorage mock: loadState/saveState/clearState only touch
+// window.localStorage at call time, so a stub is enough outside the browser.
+const globalWithWindow = globalThis as unknown as { window?: unknown };
+const originalWindow = globalWithWindow.window;
+const memory = new Map<string, string>();
+globalWithWindow.window = {
+  localStorage: {
+    getItem: (key: string) => (memory.has(key) ? (memory.get(key) as string) : null),
+    setItem: (key: string, value: string) => {
+      memory.set(key, value);
+    },
+    removeItem: (key: string) => {
+      memory.delete(key);
+    },
+  },
+};
+
+try {
+  check('saveState writes the storage key', saveState(fixture) === true && memory.has(STORAGE_KEY));
+  const loaded = loadState();
+  check('loadState restores the saved state', loaded !== null && loaded.posts.length === fixture.posts.length);
+  check('loadState keeps the month', loaded?.selectedMonth === fixture.selectedMonth);
+
+  memory.set(STORAGE_KEY, '{broken');
+  check('corrupted storage is ignored', loadState() === null);
+
+  clearState();
+  check('clearState empties the storage', memory.size === 0 && loadState() === null);
+} finally {
+  if (originalWindow === undefined) {
+    delete globalWithWindow.window;
+  } else {
+    globalWithWindow.window = originalWindow;
+  }
+}
+
+console.log('');
+console.log('Markdown export');
+
+const markdown = monthToMarkdown('2026-12', fixture.posts, fixture.series, fixture.weeklyThemes);
+check('markdown has a planning header', markdown.includes('# DailyOps — Planning'));
+check('markdown has month totals', markdown.includes('53 posts · 31 matins · 22 après-midis'));
+check('markdown starts at the first day', markdown.includes('## 2026-12-01'));
+check('markdown stays on the requested month', !markdown.includes('2027-01'));
+check('markdown lists statuses', markdown.includes('Statut :'));
+check('markdown lists series names', markdown.includes('Root Cause Monday'));
+
+console.log('');
+console.log(failures === 0 ? 'Storage checks OK' : `${failures} storage check(s) failed`);
+if (failures > 0) process.exit(1);
