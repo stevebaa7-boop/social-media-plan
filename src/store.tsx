@@ -1,6 +1,14 @@
 import React, { createContext, useContext, useReducer, ReactNode } from 'react';
 import { Post, Series, Idea, FieldStory, WeeklyTheme, ViewType, PostStatus, VisualStatus } from './types';
 import { SERIES, INITIAL_POSTS, FIELD_STORIES, WEEKLY_THEMES, IDEAS } from './data/initialData';
+import {
+  LAUNCH_MONTH,
+  comparePosts,
+  ensureMonthPosts,
+  expectedAfternoons,
+  titleForSlot,
+} from './lib/generateProgram';
+import { todayISO } from './lib/date';
 
 interface AppState {
   posts: Post[];
@@ -12,6 +20,7 @@ interface AppState {
   selectedMonth: string; // YYYY-MM
   selectedPostId: string | null;
   sidebarOpen: boolean;
+  autoGenerate: boolean;
 }
 
 type Action =
@@ -24,6 +33,8 @@ type Action =
   | { type: 'SET_POST_STATUS'; payload: { id: string; status: PostStatus } }
   | { type: 'SET_VISUAL_STATUS'; payload: { id: string; status: VisualStatus } }
   | { type: 'TOGGLE_SIDEBAR' }
+  | { type: 'TOGGLE_AUTO_GENERATE' }
+  | { type: 'GENERATE_MONTH'; payload?: string }
   | { type: 'ADD_IDEA'; payload: Idea }
   | { type: 'UPDATE_SERIES'; payload: { id: string; updates: Partial<Series> } }
   | { type: 'MOVE_POST'; payload: { id: string; newDate: string; newSlot: 'morning' | 'afternoon' } };
@@ -38,14 +49,25 @@ const initialState: AppState = {
   selectedMonth: '2026-12',
   selectedPostId: null,
   sidebarOpen: true,
+  autoGenerate: true,
 };
+
+/** Fills the missing slots of a month without touching existing posts. */
+function withMonthProgram(state: AppState, month: string): AppState {
+  if (month < LAUNCH_MONTH) return state;
+  const posts = ensureMonthPosts(state.posts, month, state.series, state.weeklyThemes);
+  if (posts === state.posts) return state;
+  return { ...state, posts };
+}
 
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_VIEW':
       return { ...state, currentView: action.payload };
-    case 'SET_MONTH':
-      return { ...state, selectedMonth: action.payload };
+    case 'SET_MONTH': {
+      const next = { ...state, selectedMonth: action.payload };
+      return state.autoGenerate ? withMonthProgram(next, action.payload) : next;
+    }
     case 'SELECT_POST':
       return { ...state, selectedPostId: action.payload, currentView: action.payload ? 'editor' : state.currentView };
     case 'UPDATE_POST':
@@ -94,6 +116,13 @@ function reducer(state: AppState, action: Action): AppState {
       };
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarOpen: !state.sidebarOpen };
+    case 'TOGGLE_AUTO_GENERATE': {
+      const autoGenerate = !state.autoGenerate;
+      const next = { ...state, autoGenerate };
+      return autoGenerate ? withMonthProgram(next, state.selectedMonth) : next;
+    }
+    case 'GENERATE_MONTH':
+      return withMonthProgram(state, action.payload ?? state.selectedMonth);
     case 'ADD_IDEA':
       return { ...state, ideas: [...state.ideas, action.payload] };
     case 'UPDATE_SERIES':
@@ -101,15 +130,39 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         series: state.series.map(s => s.id === action.payload.id ? { ...s, ...action.payload.updates } : s),
       };
-    case 'MOVE_POST':
+    case 'MOVE_POST': {
+      const { id, newDate, newSlot } = action.payload;
+      const moving = state.posts.find(p => p.id === id);
+      if (!moving) return state;
+      if (moving.date === newDate && moving.slot === newSlot) return state;
+
+      const target = state.posts.find(p => p.date === newDate && p.slot === newSlot && p.id !== id);
+      const movingSeries = state.series.find(s => s.id === moving.seriesId);
+      const targetSeries = target ? state.series.find(s => s.id === target.seriesId) : undefined;
+
       return {
         ...state,
-        posts: state.posts.map(p =>
-          p.id === action.payload.id
-            ? { ...p, date: action.payload.newDate, slot: action.payload.newSlot }
-            : p
-        ),
+        posts: state.posts.map(p => {
+          if (p.id === id) {
+            return {
+              ...p,
+              date: newDate,
+              slot: newSlot,
+              title: movingSeries ? titleForSlot(p.title, movingSeries, newDate) : p.title,
+            };
+          }
+          if (target && p.id === target.id && targetSeries) {
+            return {
+              ...p,
+              date: moving.date,
+              slot: moving.slot,
+              title: titleForSlot(p.title, targetSeries, moving.date),
+            };
+          }
+          return p;
+        }),
       };
+    }
     default:
       return state;
   }
@@ -142,6 +195,8 @@ export function getMonthPosts(state: AppState) {
 
 export function getPostMetrics(state: AppState) {
   const monthPosts = getMonthPosts(state);
+  const coveredSeries = new Set(monthPosts.map(p => p.seriesId));
+  const activeSeries = state.series.filter(s => !s.paused);
   return {
     total: monthPosts.length,
     drafts: monthPosts.filter(p => p.status === 'draft').length,
@@ -152,12 +207,15 @@ export function getPostMetrics(state: AppState) {
     qaComplete: monthPosts.filter(p => p.qaChecks.every(c => c)).length,
     morningSlots: monthPosts.filter(p => p.slot === 'morning').length,
     afternoonSlots: monthPosts.filter(p => p.slot === 'afternoon').length,
+    seriesCovered: coveredSeries.size,
+    seriesTotal: activeSeries.length,
+    expectedAfternoons: expectedAfternoons(state.series),
   };
 }
 
 export function getNextUnpublishedPost(state: AppState): Post | undefined {
-  const today = new Date().toISOString().split('T')[0];
-  return state.posts
+  const today = todayISO();
+  return [...state.posts]
     .filter(p => p.status !== 'published' && p.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date))[0];
+    .sort(comparePosts)[0];
 }

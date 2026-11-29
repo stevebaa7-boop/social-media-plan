@@ -1,10 +1,29 @@
 import { useState } from 'react';
-import { AppProvider, useApp } from './store';
+import { AppProvider, useApp, getMonthPosts, getPostMetrics } from './store';
 import { ViewType } from './types';
+import { QA_CHECKS } from './data/initialData';
+import { comparePosts, detectGaps } from './lib/generateProgram';
+import { formatMonthFr, todayISO } from './lib/date';
 import {
   LayoutDashboard, Calendar, Layers, Lightbulb, Edit3,
-  ShieldCheck, Image, Map, Settings, Menu, X, ChevronRight
+  ShieldCheck, Image, Map, Settings, Menu, X, ChevronRight,
+  Sparkles, AlertTriangle, CheckCircle2
 } from 'lucide-react';
+
+const STATUS_LABELS: Record<string, string> = {
+  idea: 'Idée',
+  draft: 'Brouillon',
+  ready: 'Prêt',
+  scheduled: 'Programmé',
+  published: 'Publié',
+};
+
+const VISUAL_LABELS: Record<string, string> = {
+  none: '—',
+  brief_ready: 'Brief prêt',
+  model_validated: 'Validé',
+  to_redo: 'À refaire',
+};
 
 function Sidebar() {
   const { state, dispatch } = useApp();
@@ -12,7 +31,7 @@ function Sidebar() {
   const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
     { view: 'dashboard', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
     { view: 'planning', icon: <Calendar size={20} />, label: 'Planning' },
-    { view: 'series', icon: <Layers size={20} />, label: 'Séries (18)' },
+    { view: 'series', icon: <Layers size={20} />, label: `Séries (${state.series.length})` },
     { view: 'ideas', icon: <Lightbulb size={20} />, label: 'Bibliothèque' },
     { view: 'editor', icon: <Edit3 size={20} />, label: 'Rédaction' },
     { view: 'qa', icon: <ShieldCheck size={20} />, label: 'Check-list QA' },
@@ -69,23 +88,14 @@ function Sidebar() {
 
 function Dashboard() {
   const { state, dispatch } = useApp();
-  const monthPosts = state.posts.filter(p => p.date.startsWith(state.selectedMonth));
-  const metrics = {
-    total: monthPosts.length,
-    drafts: monthPosts.filter(p => p.status === 'draft').length,
-    ready: monthPosts.filter(p => p.status === 'ready').length,
-    scheduled: monthPosts.filter(p => p.status === 'scheduled').length,
-    published: monthPosts.filter(p => p.status === 'published').length,
-    visualsValidated: monthPosts.filter(p => p.visualStatus === 'model_validated').length,
-    qaComplete: monthPosts.filter(p => p.qaChecks.every(c => c)).length,
-    morningSlots: monthPosts.filter(p => p.slot === 'morning').length,
-    afternoonSlots: monthPosts.filter(p => p.slot === 'afternoon').length,
-  };
+  const monthPosts = getMonthPosts(state);
+  const metrics = getPostMetrics(state);
+  const gaps = detectGaps(state.selectedMonth, state.series, state.posts);
 
-  const today = new Date().toISOString().split('T')[0];
-  const nextPost = state.posts
+  const today = todayISO();
+  const nextPost = [...state.posts]
     .filter(p => p.status !== 'published' && p.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date))[0];
+    .sort(comparePosts)[0];
 
   const attentionPoints: string[] = [];
   const postsNeedingText = monthPosts.filter(p => !p.platforms.linkedin.text && p.status === 'draft').length;
@@ -102,7 +112,7 @@ function Dashboard() {
   const firstDay = new Date(year, month - 1, 1);
   const lastDay = new Date(year, month, 0);
   const daysInMonth = lastDay.getDate();
-  const startDayOfWeek = firstDay.getDay();
+  const startDayOfWeek = (firstDay.getDay() + 6) % 7; // Monday-first grid
 
   const calendarDays = [];
   for (let i = 0; i < startDayOfWeek; i++) calendarDays.push(null);
@@ -130,10 +140,16 @@ function Dashboard() {
         <div>
           <h1 className="text-2xl font-bold text-white">Tableau de bord</h1>
           <p className="text-[#94A3B8] text-sm mt-1">
-            {new Date(year, month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+            {formatMonthFr(state.selectedMonth)} · {metrics.morningSlots} matins · {metrics.afternoonSlots}/{gaps.expectedAfternoons} après-midis
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => dispatch({ type: 'GENERATE_MONTH' })}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-sm font-medium hover:bg-[#2BD9C5]/90"
+          >
+            <Sparkles size={14} /> Compléter le mois
+          </button>
           <button
             onClick={() => {
               const d = new Date(year, month - 2, 1);
@@ -156,7 +172,7 @@ function Dashboard() {
       </div>
 
       {/* Key metrics */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
         {[
           { label: 'Planifiés', value: metrics.total, color: 'text-white' },
           { label: 'Brouillons', value: metrics.drafts, color: 'text-[#F59E0B]' },
@@ -165,6 +181,7 @@ function Dashboard() {
           { label: 'Publiés', value: metrics.published, color: 'text-[#10B981]' },
           { label: 'Visuels ✓', value: metrics.visualsValidated, color: 'text-[#8B5CF6]' },
           { label: 'QA 10/10', value: metrics.qaComplete, color: 'text-[#EC4899]' },
+          { label: 'Séries', value: `${metrics.seriesCovered}/${metrics.seriesTotal}`, color: metrics.seriesCovered === metrics.seriesTotal ? 'text-[#10B981]' : 'text-[#F59E0B]' },
         ].map(m => (
           <div key={m.label} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
             <p className="text-xs text-[#94A3B8]">{m.label}</p>
@@ -183,14 +200,14 @@ function Dashboard() {
               <p className="text-white font-medium">{nextPost.title}</p>
               <div className="flex items-center gap-2">
                 <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColor(nextPost.status)}`}>
-                  {nextPost.status}
+                  {STATUS_LABELS[nextPost.status] ?? nextPost.status}
                 </span>
                 <span className="text-xs text-[#94A3B8]">{nextPost.date} • {nextPost.slot === 'morning' ? '9h' : 'Après-midi'}</span>
               </div>
               <div className="flex items-center gap-2 mt-2">
                 <span className="text-xs text-[#94A3B8]">QA: {nextPost.qaChecks.filter(c => c).length}/10</span>
                 <span className="text-xs text-[#94A3B8]">•</span>
-                <span className="text-xs text-[#94A3B8]">Visuel: {nextPost.visualStatus === 'none' ? '—' : nextPost.visualStatus}</span>
+                <span className="text-xs text-[#94A3B8]">Visuel: {VISUAL_LABELS[nextPost.visualStatus] ?? nextPost.visualStatus}</span>
               </div>
               <button
                 onClick={() => dispatch({ type: 'SELECT_POST', payload: nextPost.id })}
@@ -265,9 +282,13 @@ function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
           { view: 'planning' as ViewType, label: 'Planning', icon: <Calendar size={18} /> },
-          { view: 'ideas' as ViewType, label: 'Idées', icon: <Lightbulb size={18} /> },
-          { view: 'qa' as ViewType, label: 'QA', icon: <ShieldCheck size={18} /> },
+          { view: 'series' as ViewType, label: 'Séries', icon: <Layers size={18} /> },
+          { view: 'ideas' as ViewType, label: 'Bibliothèque', icon: <Lightbulb size={18} /> },
+          { view: 'editor' as ViewType, label: 'Rédaction', icon: <Edit3 size={18} /> },
+          { view: 'qa' as ViewType, label: 'Check-list QA', icon: <ShieldCheck size={18} /> },
+          { view: 'visuals' as ViewType, label: 'Visuels', icon: <Image size={18} /> },
           { view: 'roadmap' as ViewType, label: 'Roadmap', icon: <Map size={18} /> },
+          { view: 'settings' as ViewType, label: 'Règles', icon: <Settings size={18} /> },
         ].map(item => (
           <button
             key={item.view}
@@ -287,10 +308,9 @@ function Dashboard() {
 function Planning() {
   const { state, dispatch } = useApp();
   const [year, month] = state.selectedMonth.split('-').map(Number);
-  const monthPosts = state.posts.filter(p => p.date.startsWith(state.selectedMonth));
-  const firstDay = new Date(year, month - 1, 1);
-  const lastDay = new Date(year, month, 0);
-  const daysInMonth = lastDay.getDate();
+  const monthPosts = getMonthPosts(state);
+  const gaps = detectGaps(state.selectedMonth, state.series, state.posts);
+  const daysInMonth = new Date(year, month, 0).getDate();
 
   const getPostsForDay = (day: number, slot: 'morning' | 'afternoon') => {
     const dateStr = `${state.selectedMonth}-${String(day).padStart(2, '0')}`;
@@ -311,16 +331,25 @@ function Planning() {
     return colors[status] || 'bg-gray-500/20 text-gray-400';
   };
 
+  const themeName = (themeId?: string) =>
+    themeId ? state.weeklyThemes.find(theme => theme.id === themeId)?.name : undefined;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Planning mensuel</h1>
           <p className="text-[#94A3B8] text-sm mt-1">
-            {new Date(year, month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })} — {monthPosts.length} posts
+            {formatMonthFr(state.selectedMonth)} — {monthPosts.length} posts · {gaps.mornings} matins · {gaps.afternoons}/{gaps.expectedAfternoons} après-midis
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => dispatch({ type: 'GENERATE_MONTH' })}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-sm font-medium hover:bg-[#2BD9C5]/90"
+          >
+            <Sparkles size={14} /> Générer / compléter
+          </button>
           <button
             onClick={() => {
               const d = new Date(year, month - 2, 1);
@@ -347,9 +376,29 @@ function Planning() {
         {['draft', 'ready', 'scheduled', 'published'].map(s => (
           <div key={s} className="flex items-center gap-1.5">
             <span className={`w-2.5 h-2.5 rounded-full ${statusBadge(s).split(' ')[0]}`} />
-            <span className="text-xs text-[#94A3B8] capitalize">{s}</span>
+            <span className="text-xs text-[#94A3B8]">{STATUS_LABELS[s] ?? s}</span>
           </div>
         ))}
+      </div>
+
+      {/* Conformity */}
+      <div className={`rounded-xl p-4 border ${
+        gaps.complete ? 'bg-[#10B981]/5 border-[#10B981]/30' : 'bg-[#F59E0B]/5 border-[#F59E0B]/30'
+      }`}>
+        <div className="flex items-center gap-2">
+          {gaps.complete ? (
+            <CheckCircle2 size={16} className="text-[#10B981]" />
+          ) : (
+            <AlertTriangle size={16} className="text-[#F59E0B]" />
+          )}
+          <p className={`text-sm font-medium ${gaps.complete ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>
+            {gaps.complete ? 'Programme conforme' : 'Programme incomplet — clique sur « Générer / compléter »'}
+          </p>
+        </div>
+        <p className="text-xs text-[#94A3B8] mt-1">
+          Règle : 1 matin/jour + 2 posts/mois par série bimensuelle. Attendu {gaps.expectedTotal} posts
+          ({gaps.expectedMornings} matins + {gaps.expectedAfternoons} après-midis), actuel {gaps.total}.
+        </p>
       </div>
 
       {/* Grid */}
@@ -387,9 +436,15 @@ function Planning() {
                         <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(p.seriesId) }} />
                         <span className="text-xs text-white truncate">{p.title.slice(0, 30)}</span>
                       </div>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{p.status}</span>
+                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{STATUS_LABELS[p.status] ?? p.status}</span>
                         <span className="text-[10px] text-[#94A3B8]">QA:{p.qaChecks.filter(c => c).length}/10</span>
+                        {p.visualStatus !== 'none' && (
+                          <span className="text-[10px] text-[#8B5CF6]">{VISUAL_LABELS[p.visualStatus]}</span>
+                        )}
+                        {themeName(p.weeklyThemeId) && (
+                          <span className="text-[10px] text-[#2BD9C5]">#{themeName(p.weeklyThemeId)}</span>
+                        )}
                       </div>
                     </button>
                   ))}
@@ -408,9 +463,15 @@ function Planning() {
                         <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(p.seriesId) }} />
                         <span className="text-xs text-white truncate">{p.title.slice(0, 30)}</span>
                       </div>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{p.status}</span>
+                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{STATUS_LABELS[p.status] ?? p.status}</span>
                         <span className="text-[10px] text-[#94A3B8]">QA:{p.qaChecks.filter(c => c).length}/10</span>
+                        {p.visualStatus !== 'none' && (
+                          <span className="text-[10px] text-[#8B5CF6]">{VISUAL_LABELS[p.visualStatus]}</span>
+                        )}
+                        {themeName(p.weeklyThemeId) && (
+                          <span className="text-[10px] text-[#2BD9C5]">#{themeName(p.weeklyThemeId)}</span>
+                        )}
                       </div>
                     </button>
                   ))}
@@ -424,23 +485,100 @@ function Planning() {
         </div>
       </div>
 
-      {/* Holes detection */}
-      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
-        <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Séries non couvertes ce mois</h3>
-        <div className="flex flex-wrap gap-2">
-          {state.series.filter(s => !s.paused).map(s => {
-            const covered = monthPosts.some(p => p.seriesId === s.id);
-            return (
-              <span
-                key={s.id}
-                className={`px-2 py-1 rounded-lg text-xs ${
-                  covered ? 'bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/20' : 'bg-[#EF4444]/10 text-[#EF4444] border border-[#EF4444]/20'
-                }`}
-              >
-                {s.name} {covered ? '✓' : '✗'}
-              </span>
-            );
-          })}
+      {/* Gap report */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A] space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium text-white">Trous et anomalies</h3>
+          <span className={`px-2 py-0.5 rounded text-xs ${
+            gaps.complete ? 'bg-[#10B981]/10 text-[#10B981]' : 'bg-[#F59E0B]/10 text-[#F59E0B]'
+          }`}>
+            {gaps.complete ? 'Aucun trou' : 'À corriger'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {[
+            { label: 'Matins manquants', value: gaps.missingMornings.length },
+            { label: 'Après-midis manquants', value: gaps.missingAfternoons },
+            { label: 'Posts hors jour fixe', value: gaps.wrongDay.length },
+            { label: 'Créneaux en doublon', value: gaps.duplicateSlots.length },
+          ].map(item => (
+            <div key={item.label} className="bg-[#0D1530] rounded-lg p-3">
+              <p className="text-xs text-[#94A3B8]">{item.label}</p>
+              <p className={`text-lg font-bold mt-1 ${item.value === 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>{item.value}</p>
+            </div>
+          ))}
+        </div>
+
+        {gaps.missingMornings.length > 0 && (
+          <div>
+            <p className="text-xs font-medium text-[#94A3B8]">Jours sans matin</p>
+            <p className="text-xs text-[#F59E0B] mt-1">
+              {gaps.missingMornings.slice(0, 10).join(', ')}
+              {gaps.missingMornings.length > 10 ? ` … (+${gaps.missingMornings.length - 10})` : ''}
+            </p>
+          </div>
+        )}
+
+        {gaps.wrongDay.length > 0 && (
+          <div>
+            <p className="text-xs font-medium text-[#94A3B8]">Posts hors jour fixe</p>
+            <ul className="mt-1 space-y-1">
+              {gaps.wrongDay.slice(0, 5).map(entry => (
+                <li key={entry.id} className="text-xs text-[#F59E0B]">
+                  {entry.date} — {entry.series} : attendu {entry.expected}, trouvé {entry.actual}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {(gaps.uncovered.length > 0 || gaps.underCovered.length > 0 || gaps.stale.length > 0) && (
+          <div className="grid md:grid-cols-3 gap-3">
+            {gaps.uncovered.length > 0 && (
+              <div className="bg-[#0D1530] rounded-lg p-3">
+                <p className="text-xs font-medium text-[#EF4444]">Séries non couvertes</p>
+                <p className="text-xs text-[#94A3B8] mt-1">{gaps.uncovered.join(', ')}</p>
+              </div>
+            )}
+            {gaps.underCovered.length > 0 && (
+              <div className="bg-[#0D1530] rounded-lg p-3">
+                <p className="text-xs font-medium text-[#F59E0B]">Fréquence incomplète</p>
+                <p className="text-xs text-[#94A3B8] mt-1">
+                  {gaps.underCovered.map(item => `${item.series} ${item.actual}/${item.expected}`).join(', ')}
+                </p>
+              </div>
+            )}
+            {gaps.stale.length > 0 && (
+              <div className="bg-[#0D1530] rounded-lg p-3">
+                <p className="text-xs font-medium text-[#F59E0B]">Non couvertes depuis &gt; 1 mois</p>
+                <p className="text-xs text-[#94A3B8] mt-1">{gaps.stale.map(item => item.series).join(', ')}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div>
+          <p className="text-xs font-medium text-[#94A3B8] mb-2">Couverture des séries</p>
+          <div className="flex flex-wrap gap-2">
+            {state.series.filter(s => !s.paused).map(s => {
+              const count = monthPosts.filter(p => p.seriesId === s.id).length;
+              const expected = s.frequency === 'twice_monthly' ? 2 : undefined;
+              const ok = expected === undefined ? count > 0 : count === expected;
+              return (
+                <span
+                  key={s.id}
+                  className={`px-2 py-1 rounded-lg text-xs border ${
+                    ok
+                      ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/20'
+                      : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/20'
+                  }`}
+                >
+                  {s.name} {count}{expected !== undefined ? `/${expected}` : ''}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -667,6 +805,11 @@ function PostEditor() {
 
   const series = state.series.find(s => s.id === selectedPost.seriesId);
   const qaScore = selectedPost.qaChecks.filter(c => c).length;
+  const theme = selectedPost.weeklyThemeId
+    ? state.weeklyThemes.find(t => t.id === selectedPost.weeklyThemeId)
+    : undefined;
+  const themeAngle = theme?.angles.find(a => a.seriesId === selectedPost.seriesId);
+  const isSpecialEdition = selectedPost.title.endsWith('— Special Edition');
 
   return (
     <div className="space-y-6">
@@ -680,6 +823,20 @@ function PostEditor() {
           <p className="text-sm text-[#94A3B8] mt-1">
             {selectedPost.date} • {selectedPost.slot === 'morning' ? '9h (matin)' : 'Après-midi'} • {series?.name}
           </p>
+          {(theme || isSpecialEdition) && (
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              {theme && (
+                <span className="px-2 py-0.5 bg-[#2BD9C5]/10 text-[#2BD9C5] rounded text-xs">
+                  Thème {theme.name}{themeAngle ? ` · ${themeAngle.angle}` : ''}
+                </span>
+              )}
+              {isSpecialEdition && (
+                <span className="px-2 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-xs">
+                  Hors jour fixe — Special Edition
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <select
@@ -687,6 +844,7 @@ function PostEditor() {
             onChange={(e) => dispatch({ type: 'SET_POST_STATUS', payload: { id: selectedPost.id, status: e.target.value as any } })}
             className="bg-[#1E2A4A] text-white text-sm rounded-lg px-3 py-1.5 border border-[#2E3A5A]"
           >
+            <option value="idea">Idée</option>
             <option value="draft">Brouillon</option>
             <option value="ready">Prêt</option>
             <option value="scheduled">Programmé</option>
@@ -816,19 +974,8 @@ function PostEditor() {
 
 function QAChecklistView() {
   const { state, dispatch } = useApp();
-  const qaChecks = [
-    { id: 1, label: 'Facts confirmed', description: 'Separate observed from assumed. No hypothesis presented as certainty.' },
-    { id: 2, label: 'Anonymization', description: 'No names, IPs, serial numbers, client names, hostnames.' },
-    { id: 3, label: 'Unique angle', description: 'One central lesson. Not trying to say everything at once.' },
-    { id: 4, label: 'LinkedIn format', description: 'Hook, story, analysis, lesson, question. 850–1100 characters.' },
-    { id: 5, label: 'Facebook format', description: 'Short, direct, human. Not a LinkedIn copy-paste.' },
-    { id: 6, label: 'X format', description: 'Each post ≤280 chars. Thread of 2–3 if needed. One idea per post.' },
-    { id: 7, label: 'Visual', description: 'Readable on mobile, accurate, good contrast, logo present, no sensitive data.' },
-    { id: 8, label: 'French comment', description: 'Natural summary, not a mechanical translation.' },
-    { id: 9, label: 'Links & CTA', description: 'Working link, single CTA, no unvalidated promises.' },
-    { id: 10, label: 'Final status', description: 'Move to "Scheduled" only after text and visual validation.' },
-  ];
-  const monthPosts = state.posts.filter(p => p.date.startsWith(state.selectedMonth));
+  const qaChecks = QA_CHECKS;
+  const monthPosts = getMonthPosts(state);
   const selectedPost = state.selectedPostId ? state.posts.find(p => p.id === state.selectedPostId) : null;
 
   return (
@@ -1120,13 +1267,41 @@ function RoadmapView() {
 }
 
 function SettingsView() {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-white">Règles de la maison</h1>
         <p className="text-[#94A3B8] text-sm mt-1">Non négociables — socle de la plateforme</p>
+      </div>
+
+      {/* Automation */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#2BD9C5]/20">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-medium text-white">Génération automatique du programme</h3>
+            <p className="text-xs text-[#94A3B8] mt-1">
+              Chaque mois ouvert est complété automatiquement : 1 matin/jour (9h) + 2 posts/mois par série bimensuelle.
+              Les posts existants ne sont jamais écrasés. Désactive-la pour construire un mois à la main.
+            </p>
+          </div>
+          <button
+            onClick={() => dispatch({ type: 'TOGGLE_AUTO_GENERATE' })}
+            className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium ${
+              state.autoGenerate
+                ? 'bg-[#2BD9C5] text-[#0A1128] hover:bg-[#2BD9C5]/90'
+                : 'bg-[#1E2A4A] text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            {state.autoGenerate ? 'Activée' : 'Désactivée'}
+          </button>
+        </div>
+        <div className="mt-3 grid md:grid-cols-3 gap-2 text-xs text-[#94A3B8]">
+          <div className="bg-[#0D1530] rounded-lg p-2">Matin : série hebdomadaire du jour, jour fixe respecté</div>
+          <div className="bg-[#0D1530] rounded-lg p-2">Après-midi : 2 passages/mois par série bimensuelle</div>
+          <div className="bg-[#0D1530] rounded-lg p-2">Hors jour fixe : renommage automatique « Special Edition »</div>
+        </div>
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">
