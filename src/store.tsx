@@ -9,6 +9,7 @@ import {
   titleForSlot,
 } from './lib/generateProgram';
 import { todayISO } from './lib/date';
+import { emptyMetrics } from './lib/engagement';
 import { clearState, loadState, saveState, PersistedState } from './lib/storage';
 
 interface AppState {
@@ -33,6 +34,7 @@ type Action =
   | { type: 'TOGGLE_QA'; payload: { postId: string; checkIndex: number } }
   | { type: 'SET_POST_STATUS'; payload: { id: string; status: PostStatus } }
   | { type: 'SET_VISUAL_STATUS'; payload: { id: string; status: VisualStatus } }
+  | { type: 'UPDATE_POST_METRICS'; payload: { id: string; updates: Partial<NonNullable<Post['metrics']>> } }
   | { type: 'TOGGLE_SIDEBAR' }
   | { type: 'TOGGLE_AUTO_GENERATE' }
   | { type: 'GENERATE_MONTH'; payload?: string }
@@ -147,6 +149,17 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         posts: state.posts.map(p => p.id === action.payload.id ? { ...p, visualStatus: action.payload.status } : p),
       };
+    case 'UPDATE_POST_METRICS': {
+      const { id, updates } = action.payload;
+      return {
+        ...state,
+        posts: state.posts.map(p =>
+          p.id === id
+            ? { ...p, metrics: { ...emptyMetrics(), ...p.metrics, ...updates } }
+            : p,
+        ),
+      };
+    }
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarOpen: !state.sidebarOpen };
     case 'TOGGLE_AUTO_GENERATE': {

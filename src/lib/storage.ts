@@ -23,8 +23,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+function isMetrics(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const fields = ['impressions', 'reach', 'clicks', 'comments', 'shares', 'saves'];
+  return (
+    fields.every((field) => typeof value[field] === 'number' && Number.isFinite(value[field])) &&
+    typeof value.lesson === 'string'
+  );
+}
+
 function isPost(value: unknown): value is Post {
   if (!isRecord(value)) return false;
+  // Optional engagement metrics (V3): validated when present.
+  if (value.metrics !== undefined && !isMetrics(value.metrics)) return false;
   return (
     typeof value.id === 'string' &&
     typeof value.seriesId === 'string' &&

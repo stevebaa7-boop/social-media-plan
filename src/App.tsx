@@ -8,10 +8,24 @@ import { parseState, serializeState } from './lib/storage';
 import { downloadText } from './lib/files';
 import { monthToMarkdown } from './lib/exportMarkdown';
 import {
+  METRIC_FIELDS,
+  METRIC_LABELS_FR,
+  MetricField,
+  Metrics,
+  compareSlots,
+  emptyMetrics,
+  engagementInsights,
+  hasMetrics,
+  interactions,
+  measuredPosts,
+  seriesStats,
+  totalMetrics,
+} from './lib/engagement';
+import {
   LayoutDashboard, Calendar, Layers, Lightbulb, Edit3,
   ShieldCheck, Image, Map, Settings, Menu, X, ChevronRight,
   Sparkles, AlertTriangle, CheckCircle2,
-  Download, Upload, RotateCcw, Database
+  Download, Upload, RotateCcw, Database, BarChart3
 } from 'lucide-react';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -40,6 +54,7 @@ function Sidebar() {
     { view: 'editor', icon: <Edit3 size={20} />, label: 'Rédaction' },
     { view: 'qa', icon: <ShieldCheck size={20} />, label: 'Check-list QA' },
     { view: 'visuals', icon: <Image size={20} />, label: 'Visuels' },
+    { view: 'metrics', icon: <BarChart3 size={20} />, label: 'Mesure' },
     { view: 'roadmap', icon: <Map size={20} />, label: 'Roadmap' },
     { view: 'settings', icon: <Settings size={20} />, label: 'Règles' },
   ];
@@ -291,6 +306,7 @@ function Dashboard() {
           { view: 'editor' as ViewType, label: 'Rédaction', icon: <Edit3 size={18} /> },
           { view: 'qa' as ViewType, label: 'Check-list QA', icon: <ShieldCheck size={18} /> },
           { view: 'visuals' as ViewType, label: 'Visuels', icon: <Image size={18} /> },
+          { view: 'metrics' as ViewType, label: 'Mesure', icon: <BarChart3 size={18} /> },
           { view: 'roadmap' as ViewType, label: 'Roadmap', icon: <Map size={18} /> },
           { view: 'settings' as ViewType, label: 'Règles', icon: <Settings size={18} /> },
         ].map(item => (
@@ -1181,7 +1197,262 @@ function VisualSystem() {
   );
 }
 
+function MetricsView() {
+  const { state, dispatch } = useApp();
+  const [year, month] = state.selectedMonth.split('-').map(Number);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const monthPosts = getMonthPosts(state);
+  const measured = measuredPosts(monthPosts);
+  const totals = totalMetrics(measured);
+  const slots = compareSlots(measured);
+  const bySeries = seriesStats(measured, state.series);
+  const insights = engagementInsights(measured);
+  const lessons = measured.filter(p => p.metrics && p.metrics.lesson.trim().length > 0);
+
+  const selected = monthPosts.find(p => p.id === selectedId);
+  const current: Metrics = selected?.metrics ?? emptyMetrics();
+
+  const fmt = (value: number) => Math.round(value).toLocaleString('fr-FR');
+  const maxSlotAvg = Math.max(...slots.map(s => s.avgImpressions), 1);
+  const maxSeriesAvg = Math.max(...bySeries.map(s => s.avgImpressions), 1);
+
+  const updateMetric = (field: MetricField, raw: string) => {
+    if (!selected) return;
+    const value = Math.max(0, Math.floor(Number(raw) || 0));
+    dispatch({ type: 'UPDATE_POST_METRICS', payload: { id: selected.id, updates: { [field]: value } as Partial<Metrics> } });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Mesure d'engagement</h1>
+          <p className="text-[#94A3B8] text-sm mt-1">
+            {formatMonthFr(state.selectedMonth)} — {measured.length} posts mesurés sur {monthPosts.length}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const d = new Date(year, month - 2, 1);
+              dispatch({ type: 'SET_MONTH', payload: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+            }}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            ←
+          </button>
+          <button
+            onClick={() => {
+              const d = new Date(year, month, 1);
+              dispatch({ type: 'SET_MONTH', payload: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+            }}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            →
+          </button>
+        </div>
+      </div>
+
+      {/* Totals */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        {METRIC_FIELDS.map(field => (
+          <div key={field} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+            <p className="text-xs text-[#94A3B8]">{METRIC_LABELS_FR[field]}</p>
+            <p className="text-xl font-bold text-white mt-1">{measured.length > 0 ? fmt(totals[field]) : '—'}</p>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-xs text-[#94A3B8]">
+        Saisie manuelle après publication, toutes plateformes confondues. Aucune métrique n'est estimée :
+        sans saisie, les comparaisons restent vides.
+      </p>
+
+      {/* Entry */}
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-white mb-3">Posts du mois</h3>
+          <div className="space-y-1 max-h-[420px] overflow-y-auto pr-1">
+            {monthPosts.map(p => (
+              <button
+                key={p.id}
+                onClick={() => setSelectedId(p.id)}
+                className={`w-full text-left px-3 py-2 rounded-lg border transition-colors ${
+                  selectedId === p.id
+                    ? 'border-[#2BD9C5]/50 bg-[#2BD9C5]/5'
+                    : 'border-[#1E2A4A] hover:border-[#2BD9C5]/30'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-[#94A3B8]">{p.date.slice(5)} · {p.slot === 'morning' ? '9h' : 'PM'}</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] ${p.status === 'published' ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-[#1E2A4A] text-[#94A3B8]'}`}>
+                    {STATUS_LABELS[p.status] ?? p.status}
+                  </span>
+                  {hasMetrics(p) && <CheckCircle2 size={12} className="text-[#2BD9C5] ml-auto" />}
+                </div>
+                <p className="text-xs text-white truncate mt-0.5">{p.title}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-white mb-3">Saisie des métriques</h3>
+          {!selected ? (
+            <p className="text-xs text-[#94A3B8]">Sélectionne un post dans la liste pour saisir ses chiffres après publication.</p>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm text-white font-medium">{selected.title}</p>
+                <p className="text-xs text-[#94A3B8] mt-0.5">
+                  {selected.date} · {selected.slot === 'morning' ? '9h (matin)' : 'Après-midi'} · {STATUS_LABELS[selected.status] ?? selected.status}
+                </p>
+                {selected.status !== 'published' && (
+                  <p className="text-xs text-[#F59E0B] mt-1">Post non marqué « Publié » — ne saisis que des chiffres réellement constatés.</p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {METRIC_FIELDS.map(field => (
+                  <label key={field} className="block">
+                    <span className="text-xs text-[#94A3B8]">{METRIC_LABELS_FR[field]}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={current[field] === 0 ? '' : current[field]}
+                      placeholder="0"
+                      onChange={e => updateMetric(field, e.target.value)}
+                      className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-sm text-white focus:border-[#2BD9C5]/50 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+              <label className="block">
+                <span className="text-xs text-[#94A3B8]">Enseignement (ce que ce post t'apprend)</span>
+                <textarea
+                  value={current.lesson}
+                  onChange={e => dispatch({ type: 'UPDATE_POST_METRICS', payload: { id: selected.id, updates: { lesson: e.target.value } } })}
+                  rows={3}
+                  placeholder="Ex. : la question finale a déclenché les commentaires, à réutiliser."
+                  className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-sm text-white focus:border-[#2BD9C5]/50 outline-none resize-y"
+                />
+              </label>
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-[#94A3B8]">
+                  Interactions : {fmt(interactions(current))} · Taux : {current.impressions > 0 ? ((interactions(current) / current.impressions) * 100).toFixed(1) : '0.0'} %
+                </p>
+                <button
+                  onClick={() => dispatch({ type: 'UPDATE_POST_METRICS', payload: { id: selected.id, updates: emptyMetrics() } })}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#EF4444]/10 text-[#EF4444] border border-[#EF4444]/20 rounded-lg text-xs hover:bg-[#EF4444]/20"
+                >
+                  <RotateCcw size={12} /> Effacer
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Comparisons */}
+      <div className="grid md:grid-cols-2 gap-4">
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-white mb-4">Matin vs après-midi</h3>
+          {measured.length === 0 ? (
+            <p className="text-xs text-[#94A3B8]">La comparaison apparaîtra dès la première saisie.</p>
+          ) : (
+            <div className="space-y-4">
+              {slots.map(s => (
+                <div key={s.slot}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-white">{s.slot === 'morning' ? 'Matin (9h)' : 'Après-midi'}</span>
+                    <span className="text-[#94A3B8]">{s.posts} posts mesurés</span>
+                  </div>
+                  <div className="mt-1.5 h-2 bg-[#0D1530] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${s.slot === 'morning' ? 'bg-[#2BD9C5]' : 'bg-[#8B5CF6]'}`}
+                      style={{ width: `${Math.max(2, (s.avgImpressions / maxSlotAvg) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-[#94A3B8] mt-1">
+                    {fmt(s.avgImpressions)} impressions moyennes · {fmt(s.avgInteractions)} interactions moyennes · taux {s.engagementRate.toFixed(1)} %
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+          <h3 className="text-sm font-medium text-white mb-4">Par série (impressions moyennes)</h3>
+          {bySeries.length === 0 ? (
+            <p className="text-xs text-[#94A3B8]">Aucune série mesurée pour l'instant.</p>
+          ) : (
+            <div className="space-y-3">
+              {bySeries.slice(0, 6).map(s => (
+                <div key={s.seriesId}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-white truncate">{s.name}</span>
+                    <span className="text-[#94A3B8] shrink-0 ml-2">{fmt(s.avgImpressions)} · {s.posts} posts</span>
+                  </div>
+                  <div className="mt-1 h-2 bg-[#0D1530] rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${Math.max(2, (s.avgImpressions / maxSeriesAvg) * 100)}%`, backgroundColor: s.color }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Lessons */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A] space-y-4">
+        <h3 className="text-sm font-medium text-white">Enseignements</h3>
+        {insights.length === 0 && lessons.length === 0 ? (
+          <p className="text-xs text-[#94A3B8]">
+            Les enseignements automatiques (comparaison des créneaux, taille d'échantillon) et tes notes par post s'affichent ici.
+          </p>
+        ) : (
+          <>
+            {insights.length > 0 && (
+              <ul className="space-y-2">
+                {insights.map((insight, index) => (
+                  <li key={index} className="flex items-start gap-2 text-xs text-[#94A3B8]">
+                    <BarChart3 size={14} className="text-[#2BD9C5] shrink-0 mt-0.5" />
+                    <span>{insight}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {lessons.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[#94A3B8]">Tes notes</p>
+                {lessons.map(p => (
+                  <div key={p.id} className="bg-[#0D1530] rounded-lg p-3">
+                    <p className="text-[10px] text-[#2BD9C5]">{p.date} · {p.title}</p>
+                    <p className="text-xs text-white mt-1 whitespace-pre-wrap">{p.metrics?.lesson}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RoadmapView() {
+  const { state, dispatch } = useApp();
+  const monthPosts = getMonthPosts(state);
+  const measured = measuredPosts(monthPosts);
+  const totals = totalMetrics(measured);
+  const fmt = (value: number) => Math.round(value).toLocaleString('fr-FR');
+
   return (
     <div className="space-y-6">
       <div>
@@ -1197,8 +1468,8 @@ function RoadmapView() {
             {[
               { version: 'V1', title: 'Le Sheet, en mieux', date: '30 nov – 6 déc', status: 'done', desc: 'Dashboard, planning, bibliothèque, rédaction par plateforme. Import du Sheet tel quel.' },
               { version: 'V2', title: 'Le programme automatique', date: '7 – 10 déc', status: 'done', desc: 'Génération du mois, détection des trous, persistance locale, export/import JSON et Markdown.' },
-              { version: 'V3', title: 'La mesure', date: 'Cycle suivant', status: 'next', desc: 'Saisie engagement, comparaison matin/soir, comparaison formats, enseignements.' },
-              { version: 'V4', title: 'Les idées', date: 'À définir', status: 'planned', desc: 'Suggestions à partir des récits et thèmes, sans jamais imposer un sujet.' },
+              { version: 'V3', title: 'La mesure', date: 'Livré', status: 'done', desc: 'Saisie engagement après publication, comparaison matin/après-midi et par série, enseignements automatiques.' },
+              { version: 'V4', title: 'Les idées', date: 'Cycle suivant', status: 'next', desc: 'Suggestions à partir des récits et thèmes, sans jamais imposer un sujet.' },
             ].map(v => (
               <div key={v.version} className={`p-3 rounded-lg border ${
                 v.status === 'done' ? 'border-[#10B981]/30 bg-[#10B981]/5' :
@@ -1244,16 +1515,30 @@ function RoadmapView() {
 
       {/* Measurement section */}
       <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
-        <h3 className="text-sm font-medium text-[#94A3B8] mb-3">Mesure après publication</h3>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-medium text-[#94A3B8]">Mesure après publication — {formatMonthFr(state.selectedMonth)}</h3>
+          <button
+            onClick={() => dispatch({ type: 'SET_VIEW', payload: 'metrics' })}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-xs font-medium hover:bg-[#2BD9C5]/90"
+          >
+            <BarChart3 size={13} /> Ouvrir la mesure
+          </button>
+        </div>
         <div className="grid md:grid-cols-3 lg:grid-cols-6 gap-3">
-          {['Impressions', 'Portée', 'Clics', 'Commentaires', 'Partages', 'Sauvegardes'].map(m => (
-            <div key={m} className="bg-[#0D1530] rounded-lg p-3 text-center">
-              <p className="text-xs text-[#94A3B8]">{m}</p>
-              <p className="text-lg font-bold text-[#94A3B8]/30 mt-1">—</p>
+          {METRIC_FIELDS.map(field => (
+            <div key={field} className="bg-[#0D1530] rounded-lg p-3 text-center">
+              <p className="text-xs text-[#94A3B8]">{METRIC_LABELS_FR[field]}</p>
+              <p className={`text-lg font-bold mt-1 ${measured.length > 0 ? 'text-white' : 'text-[#94A3B8]/30'}`}>
+                {measured.length > 0 ? fmt(totals[field]) : '—'}
+              </p>
             </div>
           ))}
         </div>
-        <p className="text-xs text-[#94A3B8] mt-3">Comparer les formats et les horaires (matin vs soir) pour décider, preuves à l'appui.</p>
+        <p className="text-xs text-[#94A3B8] mt-3">
+          {measured.length > 0
+            ? `${measured.length} posts mesurés ce mois. Comparer les séries et les horaires (matin vs après-midi) pour décider, preuves à l'appui.`
+            : 'Aucune métrique saisie ce mois : les totaux restent vides plutôt que d\'afficher des chiffres inventés.'}
+        </p>
       </div>
 
       {/* Principles reminder */}
@@ -1474,6 +1759,7 @@ function MainContent() {
     editor: <PostEditor />,
     qa: <QAChecklistView />,
     visuals: <VisualSystem />,
+    metrics: <MetricsView />,
     roadmap: <RoadmapView />,
     settings: <SettingsView />,
   };

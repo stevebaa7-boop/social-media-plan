@@ -91,4 +91,4 @@ export interface QACheck {
   description: string;
 }
 
-export type ViewType = 'dashboard' | 'planning' | 'series' | 'ideas' | 'editor' | 'qa' | 'visuals' | 'roadmap' | 'settings';
+export type ViewType = 'dashboard' | 'planning' | 'series' | 'ideas' | 'editor' | 'qa' | 'visuals' | 'metrics' | 'roadmap' | 'settings';

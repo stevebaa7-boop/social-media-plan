@@ -32,15 +32,28 @@ Dans **Règles → Données et sauvegarde** :
 
 Les données restent locales à ce navigateur : il n'y a ni compte, ni synchronisation serveur. Le backup JSON sert à les transférer ou à les sécuriser.
 
+## Mesure d'engagement (V3)
+
+L'onglet **Mesure** sert à exploiter les posts une fois publiés :
+
+- **Totaux du mois** : impressions, portée, clics, commentaires, partages, sauvegardes.
+- **Saisie par post** : six chiffres constatés + un champ « Enseignement ». Les métriques sont enregistrées avec le post et suivent la persistance / le backup JSON.
+- **Comparaison matin vs après-midi** : impressions et interactions moyennes, taux d'engagement, nombre de posts mesurés.
+- **Comparaison par série** : impressions moyennes, meilleures séries en premier.
+- **Enseignements automatiques** : différences entre créneaux et taux d'engagement, toujours accompagnés de la taille d'échantillon (avertissement sous 5 posts par créneau).
+
+Règles de rigueur : la saisie est **manuelle et post-publication**, toutes plateformes confondues. Un post n'est compté comme mesuré que si au moins un chiffre est supérieur à 0 ; rien n'est estimé, extrapolé ni inventé. Sans saisie, les comparaisons restent vides. L'écran **Roadmap** affiche les totaux réels du mois et ouvre directement la Mesure.
+
 ## Commandes
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm run typecheck  # TypeScript strict
-npm run check:plan    # vérifie 24 mois d'invariants (jours fixes, fréquences, doublons…)
-npm run check:storage # vérifie le cycle sauvegarde/restauration et rejette les backups invalides
-npm run verify        # typecheck + check:plan + check:storage + build
+npm run dev            # http://localhost:5173
+npm run typecheck      # TypeScript strict
+npm run check:plan     # vérifie 24 mois d'invariants (jours fixes, fréquences, doublons…)
+npm run check:storage  # vérifie le cycle sauvegarde/restauration et rejette les backups invalides
+npm run check:engagement # vérifie les agrégations et les enseignements de la mesure
+npm run verify         # typecheck + check:plan + check:storage + check:engagement + build
 ```
 
 ## Structure
@@ -52,11 +65,13 @@ src/
   lib/storage.ts          persistance locale versionnée et validation des backups
   lib/files.ts            téléchargement des exports dans le navigateur
   lib/exportMarkdown.ts   export lisible du planning mensuel
+  lib/engagement.ts       agrégations matin/après-midi, par série, enseignements
   data/initialData.ts     18 séries, 9 récits, 5 thèmes, idées, programme initial
-  store.tsx               état, génération automatique, déplacement/échange
-  App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels
+  store.tsx               état, génération automatique, déplacement/échange, métriques
+  App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels, mesure
 scripts/check-plan.ts     contrôle automatisé des invariants
 scripts/check-storage.ts  contrôle de la persistance et des imports
+scripts/check-engagement.ts contrôle des agrégations et des enseignements
 ```
 
 ## État actuel
@@ -65,15 +80,16 @@ scripts/check-storage.ts  contrôle de la persistance et des imports
 - ✅ Dashboard, planning matin/après-midi, éditeur 3 plateformes, check-list QA 10 points
 - ✅ 9 récits terrain (FS-08/FS-09 marqués à valider), 5 thèmes, 18 séries
 - ✅ Persistance locale automatique, backup JSON, import validé, export Markdown et réinitialisation
-- ✅ Contrôles automatisés : 24 mois d'invariants du programme, cycle sauvegarde/restauration
+- ✅ Mesure d'engagement : saisie post-publication, comparaisons matin/après-midi et par série, enseignements
+- ✅ Contrôles automatisés : 24 mois d'invariants, cycle sauvegarde/restauration, agrégations de mesure
 
 ## Roadmap et limites connues
 
 Ce qui reste à faire, volontairement listé ici :
 
-- **Mesure d'engagement (V3)** : saisie des impressions/clics/commentaires après publication, comparaison matin vs après-midi et entre formats. Aucune donnée n'est inventée : les compteurs restent vides tant que rien n'est saisi.
 - **Suggestions d'idées (V4)** : proposer des angles à partir des récits et thèmes existants, sans jamais imposer un sujet ni générer de contenu à ta place.
 - **Édition des idées et des séries** : créer/modifier une idée depuis la bibliothèque, mettre une série en pause ou changer son jour fixe depuis l'écran Séries.
+- **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire, comme les règles modifiables (fréquence, rappel, longueurs cibles) et les brouillons multiples prévus au document.
 - **Glisser-déposer dans le planning** : le déplacement existe via l'éditeur (échange de créneau + renommage Special Edition), pas encore en drag & drop direct dans la grille.
 - **Récits terrain** : FS-08 et FS-09 doivent être validés (faits FortiGate et Cisco FTD) avant toute publication ; les textes complets FS-01 à FS-07 restent à rédiger.
 - **Visuels** : l'écran Visuels contient les briefs et prompts ; aucune génération d'image n'est intégrée, chaque visuel reste à produire et valider manuellement.

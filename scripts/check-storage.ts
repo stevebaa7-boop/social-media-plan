@@ -75,6 +75,28 @@ const missingSeriesField = JSON.parse(raw);
 delete missingSeriesField.series[0].paused;
 check('invalid series rejected', parseState(JSON.stringify(missingSeriesField)) === null);
 
+const withMetrics = JSON.parse(raw);
+withMetrics.posts[0].metrics = {
+  impressions: 1200,
+  reach: 900,
+  clicks: 30,
+  comments: 12,
+  shares: 6,
+  saves: 4,
+  lesson: 'La question finale fonctionne.',
+};
+const metricsBackup = parseState(JSON.stringify(withMetrics));
+check('valid engagement metrics accepted', metricsBackup?.posts[0]?.metrics?.impressions === 1200);
+check('engagement lesson survives import', metricsBackup?.posts[0]?.metrics?.lesson === 'La question finale fonctionne.');
+
+const badMetrics = JSON.parse(raw);
+badMetrics.posts[0].metrics = { ...withMetrics.posts[0].metrics, impressions: 'beaucoup' };
+check('non-numeric metrics rejected', parseState(JSON.stringify(badMetrics)) === null);
+
+const badLesson = JSON.parse(raw);
+badLesson.posts[0].metrics = { ...withMetrics.posts[0].metrics, lesson: 42 };
+check('non-string lesson rejected', parseState(JSON.stringify(badLesson)) === null);
+
 console.log('');
 console.log('localStorage cycle');
 
