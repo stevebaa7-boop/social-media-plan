@@ -56,6 +56,14 @@ Chaque carte affiche la **source**, la **série pressentie** et la **raison** de
 
 Actions : **Ajouter aux idées** crée une idée dans la bibliothèque (et retire la suggestion), **Ignorer** masque la suggestion de façon persistante (sauvegardée dans le localStorage et le backup JSON), **Réafficher les ignorées** les restaure. Les anciens backups sans ce champ restent compatibles.
 
+## Édition et planning (V5)
+
+- **Bibliothèque → Idées** : créer une idée (titre, description, série pressentie), la modifier, l'archiver puis la restaurer. Les changements alimentent directement le moteur de suggestions.
+- **Séries** : « Modifier » permet de changer le nom, le jour fixe (ou flexible), la fréquence (hebdomadaire / 2× par mois) et de mettre une série en pause. Les posts déjà générés ne sont ni déplacés ni supprimés : la nouvelle règle s'applique à la prochaine génération.
+- **Planning** : chaque post se glisse vers un autre créneau (matin ou après-midi). Le créneau occupé est échangé, et le renommage « Special Edition » hors jour fixe reste automatique. Un simple clic ouvre toujours la rédaction.
+
+Toutes ces modifications sont persistées comme le reste de l'état.
+
 ## Commandes
 
 ```bash
@@ -66,7 +74,8 @@ npm run check:plan     # vérifie 24 mois d'invariants (jours fixes, fréquences
 npm run check:storage  # vérifie le cycle sauvegarde/restauration et rejette les backups invalides
 npm run check:engagement # vérifie les agrégations et les enseignements de la mesure
 npm run check:suggestions # vérifie sources, exclusions, priorités et conversion des suggestions
-npm run verify         # typecheck + check:plan + check:storage + check:engagement + check:suggestions + build
+npm run check:dnd    # vérifie les identifiants de glisser-déposer du planning
+npm run verify         # typecheck + check:plan + check:storage + check:engagement + check:suggestions + check:dnd + build
 ```
 
 ## Structure
@@ -80,6 +89,7 @@ src/
   lib/exportMarkdown.ts   export lisible du planning mensuel
   lib/engagement.ts       agrégations matin/après-midi, par série, enseignements
   lib/suggestions.ts      moteur de suggestions (idées, récits, thèmes)
+  lib/dnd.ts              identifiants de glisser-déposer du planning
   data/initialData.ts     18 séries, 9 récits, 5 thèmes, idées, programme initial
   store.tsx               état, génération, métriques, suggestions ignorées
   App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels, mesure
@@ -87,6 +97,7 @@ scripts/check-plan.ts     contrôle automatisé des invariants
 scripts/check-storage.ts  contrôle de la persistance et des imports
 scripts/check-engagement.ts contrôle des agrégations et des enseignements
 scripts/check-suggestions.ts contrôle du moteur de suggestions
+scripts/check-dnd.ts    contrôle des identifiants de glisser-déposer
 ```
 
 ## État actuel
@@ -97,16 +108,15 @@ scripts/check-suggestions.ts contrôle du moteur de suggestions
 - ✅ Persistance locale automatique, backup JSON, import validé, export Markdown et réinitialisation
 - ✅ Mesure d'engagement : saisie post-publication, comparaisons matin/après-midi et par série, enseignements
 - ✅ Suggestions traçables à partir des idées, récits et thèmes, avec ajout en un clic et ignore persistant
-- ✅ Contrôles automatisés : invariants du programme, persistance, mesure et suggestions
+- ✅ Édition des idées et des séries, archivage/restauration, glisser-déposer dans le planning
+- ✅ Contrôles automatisés : invariants du programme, persistance, mesure, suggestions et drag & drop
 
 ## Roadmap et limites connues
 
 Ce qui reste à faire, volontairement listé ici :
 
-- **Personnalisation (V5)** : règles modifiables (fréquence, rappel, longueurs cibles), brouillons multiples et vues personnelles prévues par le document.
-- **Édition des idées et des séries** : créer/modifier une idée depuis la bibliothèque, mettre une série en pause ou changer son jour fixe depuis l'écran Séries.
-- **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire, comme les règles modifiables (fréquence, rappel, longueurs cibles) et les brouillons multiples prévus au document.
-- **Glisser-déposer dans le planning** : le déplacement existe via l'éditeur (échange de créneau + renommage Special Edition), pas encore en drag & drop direct dans la grille.
+- **Règles et brouillons (V6)** : règles modifiables (fréquence, rappel, longueurs cibles), brouillons multiples et vues personnelles prévues par le document.
+- **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire.
 - **Récits terrain** : FS-08 et FS-09 doivent être validés (faits FortiGate et Cisco FTD) avant toute publication ; les textes complets FS-01 à FS-07 restent à rédiger.
 - **Visuels** : l'écran Visuels contient les briefs et prompts ; aucune génération d'image n'est intégrée, chaque visuel reste à produire et valider manuellement.
 - **Publication** : volontairement manuelle (principe fondateur). Aucune intégration avec les APIs LinkedIn/Facebook/X n'est prévue à ce stade.

@@ -10,7 +10,8 @@
     "check:storage": "esbuild scripts/check-storage.ts --bundle --platform=node --format=esm --outfile=.tmp/check-storage.mjs --log-level=warning && node .tmp/check-storage.mjs",
     "check:engagement": "esbuild scripts/check-engagement.ts --bundle --platform=node --format=esm --outfile=.tmp/check-engagement.mjs --log-level=warning && node .tmp/check-engagement.mjs",
     "check:suggestions": "esbuild scripts/check-suggestions.ts --bundle --platform=node --format=esm --outfile=.tmp/check-suggestions.mjs --log-level=warning && node .tmp/check-suggestions.mjs",
-    "verify": "npm run typecheck && npm run check:plan && npm run check:storage && npm run check:engagement && npm run check:suggestions && npm run build"
+    "check:dnd": "esbuild scripts/check-dnd.ts --bundle --platform=node --format=esm --outfile=.tmp/check-dnd.mjs --log-level=warning && node .tmp/check-dnd.mjs",
+    "verify": "npm run typecheck && npm run check:plan && npm run check:storage && npm run check:engagement && npm run check:suggestions && npm run check:dnd && npm run build"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

@@ -40,6 +40,7 @@ type Action =
   | { type: 'TOGGLE_AUTO_GENERATE' }
   | { type: 'GENERATE_MONTH'; payload?: string }
   | { type: 'ADD_IDEA'; payload: Idea }
+  | { type: 'UPDATE_IDEA'; payload: { id: string; updates: Partial<Idea> } }
   | { type: 'UPDATE_SERIES'; payload: { id: string; updates: Partial<Series> } }
   | { type: 'MOVE_POST'; payload: { id: string; newDate: string; newSlot: 'morning' | 'afternoon' } }
   | { type: 'RESET_STATE' }
@@ -176,6 +177,11 @@ function reducer(state: AppState, action: Action): AppState {
       return withMonthProgram(state, action.payload ?? state.selectedMonth);
     case 'ADD_IDEA':
       return { ...state, ideas: [...state.ideas, action.payload] };
+    case 'UPDATE_IDEA':
+      return {
+        ...state,
+        ideas: state.ideas.map(idea => idea.id === action.payload.id ? { ...idea, ...action.payload.updates } : idea),
+      };
     case 'UPDATE_SERIES':
       return {
         ...state,

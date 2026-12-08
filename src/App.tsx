@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { AppProvider, useApp, getMonthPosts, getPostMetrics } from './store';
-import { ViewType } from './types';
+import { ViewType, Series, Post } from './types';
 import { QA_CHECKS } from './data/initialData';
 import { comparePosts, detectGaps } from './lib/generateProgram';
 import { formatMonthFr, todayISO } from './lib/date';
@@ -8,6 +8,18 @@ import { parseState, serializeState } from './lib/storage';
 import { downloadText } from './lib/files';
 import { monthToMarkdown } from './lib/exportMarkdown';
 import { ideaFromSuggestion, suggestIdeas } from './lib/suggestions';
+import { parsePostDragId, parseSlotDropId, postDragId, slotDropId } from './lib/dnd';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import { CSS } from '@dnd-kit/utilities';
 import {
   METRIC_FIELDS,
   METRIC_LABELS_FR,
@@ -326,12 +338,79 @@ function Dashboard() {
   );
 }
 
+function DraggablePlanningPost({
+  post,
+  color,
+  theme,
+  statusClass,
+  statusLabel,
+  onOpen,
+}: {
+  post: Post;
+  color: string;
+  theme?: string;
+  statusClass: string;
+  statusLabel: string;
+  onOpen: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: postDragId(post.id) });
+
+  return (
+    <button
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform) }}
+      {...listeners}
+      {...attributes}
+      onClick={onOpen}
+      className={`w-full text-left mb-1 px-2 py-1.5 rounded-lg border transition-colors cursor-grab active:cursor-grabbing ${
+        isDragging ? 'opacity-40 border-[#2BD9C5]/40' : 'border-[#1E2A4A] hover:border-[#2BD9C5]/30'
+      }`}
+    >
+      <div className="flex items-center gap-1.5">
+        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+        <span className="text-xs text-white truncate">{post.title.slice(0, 30)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1 mt-0.5">
+        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusClass}`}>{statusLabel}</span>
+        <span className="text-[10px] text-[#94A3B8]">QA:{post.qaChecks.filter(c => c).length}/10</span>
+        {post.visualStatus !== 'none' && (
+          <span className="text-[10px] text-[#8B5CF6]">{VISUAL_LABELS[post.visualStatus]}</span>
+        )}
+        {theme && <span className="text-[10px] text-[#2BD9C5]">#{theme}</span>}
+      </div>
+    </button>
+  );
+}
+
+function PlanningSlot({
+  date,
+  slot,
+  children,
+}: {
+  date: string;
+  slot: 'morning' | 'afternoon';
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: slotDropId(date, slot) });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`p-2 min-h-[60px] transition-colors ${isOver ? 'bg-[#2BD9C5]/10 ring-1 ring-inset ring-[#2BD9C5]/50' : 'bg-[#0D1530]'}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 function Planning() {
   const { state, dispatch } = useApp();
   const [year, month] = state.selectedMonth.split('-').map(Number);
   const monthPosts = getMonthPosts(state);
   const gaps = detectGaps(state.selectedMonth, state.series, state.posts);
   const daysInMonth = new Date(year, month, 0).getDate();
+  const [activePostId, setActivePostId] = useState<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const activePost = activePostId ? monthPosts.find(p => p.id === activePostId) : undefined;
 
   const getPostsForDay = (day: number, slot: 'morning' | 'afternoon') => {
     const dateStr = `${state.selectedMonth}-${String(day).padStart(2, '0')}`;
@@ -423,6 +502,20 @@ function Planning() {
       </div>
 
       {/* Grid */}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragStart={event => setActivePostId(parsePostDragId(event.active.id))}
+        onDragCancel={() => setActivePostId(null)}
+        onDragEnd={event => {
+          setActivePostId(null);
+          const postId = parsePostDragId(event.active.id);
+          const target = parseSlotDropId(event.over?.id);
+          if (postId && target) {
+            dispatch({ type: 'MOVE_POST', payload: { id: postId, newDate: target.date, newSlot: target.slot } });
+          }
+        }}
+      >
       <div className="overflow-x-auto">
         <div className="min-w-[900px]">
           {/* Header */}
@@ -446,65 +539,58 @@ function Planning() {
                   <span className="text-xs text-white font-medium">{day}</span>
                   <span className="block text-[10px] text-[#94A3B8]">{dayNames[dayOfWeek]}</span>
                 </div>
-                <div className="bg-[#0D1530] p-2 min-h-[60px]">
+                <PlanningSlot date={dateStr} slot="morning">
                   {morningPosts.map(p => (
-                    <button
+                    <DraggablePlanningPost
                       key={p.id}
-                      onClick={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
-                      className="w-full text-left mb-1 px-2 py-1.5 rounded-lg border border-[#1E2A4A] hover:border-[#2BD9C5]/30 transition-colors"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(p.seriesId) }} />
-                        <span className="text-xs text-white truncate">{p.title.slice(0, 30)}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{STATUS_LABELS[p.status] ?? p.status}</span>
-                        <span className="text-[10px] text-[#94A3B8]">QA:{p.qaChecks.filter(c => c).length}/10</span>
-                        {p.visualStatus !== 'none' && (
-                          <span className="text-[10px] text-[#8B5CF6]">{VISUAL_LABELS[p.visualStatus]}</span>
-                        )}
-                        {themeName(p.weeklyThemeId) && (
-                          <span className="text-[10px] text-[#2BD9C5]">#{themeName(p.weeklyThemeId)}</span>
-                        )}
-                      </div>
-                    </button>
+                      post={p}
+                      color={getSeriesColor(p.seriesId)}
+                      theme={themeName(p.weeklyThemeId)}
+                      statusClass={statusBadge(p.status)}
+                      statusLabel={STATUS_LABELS[p.status] ?? p.status}
+                      onOpen={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
+                    />
                   ))}
                   {morningPosts.length === 0 && (
                     <span className="text-[10px] text-[#94A3B8]/50 italic">—</span>
                   )}
-                </div>
-                <div className="bg-[#0D1530] p-2 min-h-[60px]">
+                </PlanningSlot>
+                <PlanningSlot date={dateStr} slot="afternoon">
                   {afternoonPosts.map(p => (
-                    <button
+                    <DraggablePlanningPost
                       key={p.id}
-                      onClick={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
-                      className="w-full text-left mb-1 px-2 py-1.5 rounded-lg border border-[#1E2A4A] hover:border-[#2BD9C5]/30 transition-colors"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(p.seriesId) }} />
-                        <span className="text-xs text-white truncate">{p.title.slice(0, 30)}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${statusBadge(p.status)}`}>{STATUS_LABELS[p.status] ?? p.status}</span>
-                        <span className="text-[10px] text-[#94A3B8]">QA:{p.qaChecks.filter(c => c).length}/10</span>
-                        {p.visualStatus !== 'none' && (
-                          <span className="text-[10px] text-[#8B5CF6]">{VISUAL_LABELS[p.visualStatus]}</span>
-                        )}
-                        {themeName(p.weeklyThemeId) && (
-                          <span className="text-[10px] text-[#2BD9C5]">#{themeName(p.weeklyThemeId)}</span>
-                        )}
-                      </div>
-                    </button>
+                      post={p}
+                      color={getSeriesColor(p.seriesId)}
+                      theme={themeName(p.weeklyThemeId)}
+                      statusClass={statusBadge(p.status)}
+                      statusLabel={STATUS_LABELS[p.status] ?? p.status}
+                      onOpen={() => dispatch({ type: 'SELECT_POST', payload: p.id })}
+                    />
                   ))}
                   {afternoonPosts.length === 0 && (
                     <span className="text-[10px] text-[#94A3B8]/50 italic">—</span>
                   )}
-                </div>
+                </PlanningSlot>
               </div>
             );
           })}
         </div>
       </div>
+        <DragOverlay>
+          {activePost ? (
+            <div className="px-3 py-2 rounded-lg border border-[#2BD9C5]/50 bg-[#111C44] shadow-xl">
+              <div className="flex items-center gap-1.5">
+                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getSeriesColor(activePost.seriesId) }} />
+                <span className="text-xs text-white">{activePost.title}</span>
+              </div>
+            </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
+
+      <p className="text-xs text-[#94A3B8]">
+        Glisse un post vers un autre créneau : le créneau occupé est échangé, et un post hors jour fixe devient « Special Edition ». Clique pour ouvrir la rédaction.
+      </p>
 
       {/* Gap report */}
       <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A] space-y-4">
@@ -607,60 +693,154 @@ function Planning() {
 }
 
 function SeriesView() {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{
+    name: string;
+    fixedDay: string;
+    frequency: Series['frequency'];
+    paused: boolean;
+  } | null>(null);
+
   const weeklySeries = state.series.filter(s => s.frequency === 'weekly');
   const biMonthlySeries = state.series.filter(s => s.frequency === 'twice_monthly');
+  const activeWeekly = weeklySeries.filter(s => !s.paused).length;
+  const activeBiMonthly = biMonthlySeries.filter(s => !s.paused).length;
   const dayNames = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+
+  const startEdit = (series: Series) => {
+    setEditingId(series.id);
+    setDraft({
+      name: series.name,
+      fixedDay: series.fixedDay === undefined ? 'flexible' : String(series.fixedDay),
+      frequency: series.frequency,
+      paused: series.paused,
+    });
+  };
+
+  const saveEdit = () => {
+    if (!editingId || !draft) return;
+    const name = draft.name.trim();
+    if (!name) return;
+    dispatch({
+      type: 'UPDATE_SERIES',
+      payload: {
+        id: editingId,
+        updates: {
+          name,
+          fixedDay: draft.fixedDay === 'flexible' ? undefined : Number(draft.fixedDay),
+          frequency: draft.frequency,
+          paused: draft.paused,
+        },
+      },
+    });
+    setEditingId(null);
+    setDraft(null);
+  };
+
+  const renderSeriesCard = (s: Series) => (
+    <div key={s.id} className={`bg-[#111C44] rounded-xl p-4 border ${s.paused ? 'border-[#F59E0B]/20 opacity-70' : 'border-[#1E2A4A]'}`}>
+      {editingId === s.id && draft ? (
+        <div className="space-y-3">
+          <label className="block">
+            <span className="text-[10px] text-[#94A3B8]">Nom</span>
+            <input
+              value={draft.name}
+              onChange={e => setDraft({ ...draft, name: e.target.value })}
+              className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#2BD9C5]/50 outline-none"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-[10px] text-[#94A3B8]">Jour fixe</span>
+              <select
+                value={draft.fixedDay}
+                onChange={e => setDraft({ ...draft, fixedDay: e.target.value })}
+                className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#2BD9C5]/50 outline-none"
+              >
+                <option value="flexible">Flexible</option>
+                {dayNames.map((day, index) => <option key={day} value={index}>{day}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[10px] text-[#94A3B8]">Fréquence</span>
+              <select
+                value={draft.frequency}
+                onChange={e => setDraft({ ...draft, frequency: e.target.value as Series['frequency'] })}
+                className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#2BD9C5]/50 outline-none"
+              >
+                <option value="weekly">Hebdomadaire</option>
+                <option value="twice_monthly">2×/mois</option>
+              </select>
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-[#94A3B8]">
+            <input
+              type="checkbox"
+              checked={draft.paused}
+              onChange={e => setDraft({ ...draft, paused: e.target.checked })}
+              className="accent-[#2BD9C5]"
+            />
+            Série en pause (exclue de la génération)
+          </label>
+          <p className="text-[10px] text-[#F59E0B]">
+            Les posts déjà générés ne sont ni déplacés ni supprimés : la règle s'applique à la prochaine génération.
+          </p>
+          <div className="flex items-center gap-2">
+            <button onClick={saveEdit} className="px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-xs font-medium">Enregistrer</button>
+            <button onClick={() => { setEditingId(null); setDraft(null); }} className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-xs">Annuler</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2 mb-2">
+            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
+            <h3 className="text-sm font-medium text-white">{s.name}</h3>
+            {s.paused && <span className="px-1.5 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-[10px]">Pause</span>}
+          </div>
+          <p className="text-xs text-[#94A3B8] mb-2">{s.promise}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 bg-[#2BD9C5]/10 text-[#2BD9C5] rounded text-xs">
+              {s.frequency === 'weekly' ? (s.fixedDay !== undefined ? dayNames[s.fixedDay] : 'Flexible') : '2×/mois'}
+            </span>
+            {s.frequency === 'twice_monthly' && s.fixedDay !== undefined && (
+              <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{dayNames[s.fixedDay]}</span>
+            )}
+            <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{s.pillar}</span>
+            <button
+              onClick={() => startEdit(s)}
+              className="ml-auto px-2 py-1 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px] hover:text-white"
+            >
+              Modifier
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-white">Séries éditoriales</h1>
-        <p className="text-[#94A3B8] text-sm mt-1">18 séries — 7 hebdomadaires, 11 deux fois par mois</p>
+        <p className="text-[#94A3B8] text-sm mt-1">
+          {state.series.length} séries — {activeWeekly} hebdomadaires et {activeBiMonthly} bimensuelles actives
+        </p>
       </div>
 
       {/* Weekly */}
       <div>
-        <h2 className="text-lg font-semibold text-white mb-3">Hebdomadaires (7)</h2>
+        <h2 className="text-lg font-semibold text-white mb-3">Hebdomadaires ({weeklySeries.length})</h2>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {weeklySeries.map(s => (
-            <div key={s.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
-                <h3 className="text-sm font-medium text-white">{s.name}</h3>
-              </div>
-              <p className="text-xs text-[#94A3B8] mb-2">{s.promise}</p>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 bg-[#2BD9C5]/10 text-[#2BD9C5] rounded text-xs">
-                  {s.fixedDay !== undefined ? dayNames[s.fixedDay] : 'Flexible'}
-                </span>
-                <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{s.pillar}</span>
-              </div>
-            </div>
-          ))}
+          {weeklySeries.map(renderSeriesCard)}
         </div>
       </div>
 
       {/* Bi-monthly */}
       <div>
-        <h2 className="text-lg font-semibold text-white mb-3">Deux fois par mois (11)</h2>
+        <h2 className="text-lg font-semibold text-white mb-3">Deux fois par mois ({biMonthlySeries.length})</h2>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {biMonthlySeries.map(s => (
-            <div key={s.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
-                <h3 className="text-sm font-medium text-white">{s.name}</h3>
-              </div>
-              <p className="text-xs text-[#94A3B8] mb-2">{s.promise}</p>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 bg-[#8B5CF6]/10 text-[#8B5CF6] rounded text-xs">2×/mois</span>
-                <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{s.pillar}</span>
-                {s.fixedDay !== undefined && (
-                  <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">{dayNames[s.fixedDay]}</span>
-                )}
-              </div>
-            </div>
-          ))}
+          {biMonthlySeries.map(renderSeriesCard)}
         </div>
       </div>
 
@@ -676,6 +856,9 @@ function SeriesView() {
           <li>• Week in Review → toujours le samedi</li>
           <li>• Sunday Ops Tip / Behind DailyOps → alternance le dimanche</li>
         </ul>
+        <p className="text-xs text-[#94A3B8] mt-3">
+          « Modifier » permet de changer le nom, le jour, la fréquence ou de mettre une série en pause.
+        </p>
       </div>
     </div>
   );
@@ -684,6 +867,12 @@ function SeriesView() {
 function IdeasLibrary() {
   const { state, dispatch } = useApp();
   const [tab, setTab] = useState<'suggestions' | 'ideas' | 'stories' | 'themes'>('suggestions');
+  const [ideaForm, setIdeaForm] = useState<{
+    id: string | null;
+    title: string;
+    description: string;
+    seriesId: string;
+  } | null>(null);
 
   const suggestions = suggestIdeas({
     ideas: state.ideas,
@@ -701,6 +890,32 @@ function IdeasLibrary() {
     const idea = ideaFromSuggestion(suggestion, `idea-sug-${Date.now()}`, todayISO());
     dispatch({ type: 'ADD_IDEA', payload: idea });
     dispatch({ type: 'DISMISS_SUGGESTION', payload: suggestion.id });
+  };
+
+  const saveIdea = () => {
+    if (!ideaForm) return;
+    const title = ideaForm.title.trim();
+    if (!title) return;
+    const updates = {
+      title,
+      description: ideaForm.description.trim(),
+      seriesId: ideaForm.seriesId || undefined,
+    };
+    if (ideaForm.id) {
+      dispatch({ type: 'UPDATE_IDEA', payload: { id: ideaForm.id, updates } });
+    } else {
+      dispatch({
+        type: 'ADD_IDEA',
+        payload: {
+          id: `idea-${Date.now()}`,
+          ...updates,
+          source: 'reserve',
+          status: 'active',
+          createdAt: todayISO(),
+        },
+      });
+    }
+    setIdeaForm(null);
   };
 
   const kindLabel = (kind: 'field_story' | 'weekly_theme' | 'idea') => {
@@ -827,24 +1042,111 @@ function IdeasLibrary() {
 
       {/* Ideas */}
       {tab === 'ideas' && (
-        <div className="grid md:grid-cols-2 gap-3">
-          {state.ideas.filter(i => i.status === 'active').map(idea => (
-            <div key={idea.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
-              <div className="flex items-start justify-between">
-                <h3 className="text-sm font-medium text-white">{idea.title}</h3>
-                <span className="px-2 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-xs">Idée</span>
-              </div>
-              <p className="text-xs text-[#94A3B8] mt-2">{idea.description}</p>
-              <div className="flex items-center gap-2 mt-3">
-                {idea.seriesId && (
-                  <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">
-                    {state.series.find(s => s.id === idea.seriesId)?.name}
-                  </span>
-                )}
-                <span className="text-xs text-[#94A3B8]">Pas de date — attend sa place</span>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-[#94A3B8]">Crée, modifie ou archive tes idées. Elles restent sans date jusqu'à ce que tu les places.</p>
+            <button
+              onClick={() => setIdeaForm({ id: null, title: '', description: '', seriesId: '' })}
+              className="shrink-0 px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-xs font-medium hover:bg-[#2BD9C5]/90"
+            >
+              + Nouvelle idée
+            </button>
+          </div>
+
+          {ideaForm && (
+            <div className="bg-[#111C44] rounded-xl p-4 border border-[#2BD9C5]/30 space-y-3">
+              <h3 className="text-sm font-medium text-white">{ideaForm.id ? 'Modifier l\'idée' : 'Nouvelle idée'}</h3>
+              <label className="block">
+                <span className="text-xs text-[#94A3B8]">Titre *</span>
+                <input
+                  value={ideaForm.title}
+                  onChange={e => setIdeaForm({ ...ideaForm, title: e.target.value })}
+                  className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-sm text-white focus:border-[#2BD9C5]/50 outline-none"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-[#94A3B8]">Description</span>
+                <textarea
+                  value={ideaForm.description}
+                  onChange={e => setIdeaForm({ ...ideaForm, description: e.target.value })}
+                  rows={3}
+                  className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-sm text-white focus:border-[#2BD9C5]/50 outline-none resize-y"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-[#94A3B8]">Série pressentie</span>
+                <select
+                  value={ideaForm.seriesId}
+                  onChange={e => setIdeaForm({ ...ideaForm, seriesId: e.target.value })}
+                  className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-sm text-white focus:border-[#2BD9C5]/50 outline-none"
+                >
+                  <option value="">Aucune</option>
+                  {state.series.map(series => <option key={series.id} value={series.id}>{series.name}</option>)}
+                </select>
+              </label>
+              <div className="flex items-center gap-2">
+                <button onClick={saveIdea} className="px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-xs font-medium">Enregistrer</button>
+                <button onClick={() => setIdeaForm(null)} className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-xs">Annuler</button>
+                {!ideaForm.title.trim() && <span className="text-[10px] text-[#F59E0B]">Le titre est requis.</span>}
               </div>
             </div>
-          ))}
+          )}
+
+          <div className="grid md:grid-cols-2 gap-3">
+            {state.ideas.filter(i => i.status === 'active').map(idea => (
+              <div key={idea.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-medium text-white">{idea.title}</h3>
+                  <span className="px-2 py-0.5 bg-[#F59E0B]/10 text-[#F59E0B] rounded text-xs shrink-0">Idée</span>
+                </div>
+                <p className="text-xs text-[#94A3B8] mt-2">{idea.description}</p>
+                <div className="flex flex-wrap items-center gap-2 mt-3">
+                  {idea.seriesId && (
+                    <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-xs">
+                      {state.series.find(s => s.id === idea.seriesId)?.name}
+                    </span>
+                  )}
+                  <span className="text-xs text-[#94A3B8]">Pas de date — attend sa place</span>
+                </div>
+                <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[#1E2A4A]">
+                  <button
+                    onClick={() => setIdeaForm({ id: idea.id, title: idea.title, description: idea.description, seriesId: idea.seriesId ?? '' })}
+                    className="px-2 py-1 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px] hover:text-white"
+                  >
+                    Modifier
+                  </button>
+                  <button
+                    onClick={() => dispatch({ type: 'UPDATE_IDEA', payload: { id: idea.id, updates: { status: 'archived' } } })}
+                    className="px-2 py-1 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px] hover:text-white"
+                  >
+                    Archiver
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {state.ideas.some(i => i.status === 'archived') && (
+            <div>
+              <h3 className="text-xs font-medium text-[#94A3B8] mb-2">Archivées</h3>
+              <div className="space-y-2">
+                {state.ideas.filter(i => i.status === 'archived').map(idea => (
+                  <div key={idea.id} className="flex items-center justify-between gap-3 bg-[#0D1530] rounded-lg p-3 border border-[#1E2A4A]">
+                    <div className="min-w-0">
+                      <p className="text-xs text-white truncate">{idea.title}</p>
+                      <p className="text-[10px] text-[#94A3B8] truncate">{idea.description}</p>
+                    </div>
+                    <button
+                      onClick={() => dispatch({ type: 'UPDATE_IDEA', payload: { id: idea.id, updates: { status: 'active' } } })}
+                      className="shrink-0 px-2 py-1 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px] hover:text-white"
+                    >
+                      Restaurer
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1585,7 +1887,8 @@ function RoadmapView() {
               { version: 'V2', title: 'Le programme automatique', date: '7 – 10 déc', status: 'done', desc: 'Génération du mois, détection des trous, persistance locale, export/import JSON et Markdown.' },
               { version: 'V3', title: 'La mesure', date: 'Livré', status: 'done', desc: 'Saisie engagement après publication, comparaison matin/après-midi et par série, enseignements automatiques.' },
               { version: 'V4', title: 'Les idées', date: 'Livré', status: 'done', desc: 'Suggestions traçables à partir des idées en réserve, récits non planifiés et angles de thèmes inutilisés. Ajout en un clic, ignore persistant, aucun sujet imposé.' },
-              { version: 'V5', title: 'Personnalisation', date: 'Cycle suivant', status: 'next', desc: 'Édition des idées et séries, glisser-déposer, règles modifiables (fréquence, rappel, longueurs), brouillons multiples.' },
+              { version: 'V5', title: 'Édition & planning', date: 'Livré', status: 'done', desc: 'Création/édition/archivage des idées, modification des séries (jour, fréquence, pause), glisser-déposer dans le planning avec échange de créneau.' },
+              { version: 'V6', title: 'Règles & brouillons', date: 'Cycle suivant', status: 'next', desc: 'Règles modifiables (fréquence, rappel, longueurs cibles), brouillons multiples, vues personnelles.' },
             ].map(v => (
               <div key={v.version} className={`p-3 rounded-lg border ${
                 v.status === 'done' ? 'border-[#10B981]/30 bg-[#10B981]/5' :
