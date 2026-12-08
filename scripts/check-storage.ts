@@ -10,6 +10,7 @@ import {
 } from '../src/lib/storage';
 import type { PersistedState } from '../src/lib/storage';
 import { monthToMarkdown } from '../src/lib/exportMarkdown';
+import { DEFAULT_RULES } from '../src/lib/rules';
 
 let failures = 0;
 
@@ -31,6 +32,8 @@ const fixture: PersistedState = {
   selectedMonth: '2026-12',
   autoGenerate: true,
   dismissedSuggestions: ['story:fs-02', 'theme:theme-dhcp:root-cause'],
+  rules: DEFAULT_RULES,
+  ruleChanges: [],
 };
 
 const raw = serializeState(fixture);
@@ -74,6 +77,31 @@ delete legacyBackup.dismissedSuggestions;
 const legacyRestored = parseState(JSON.stringify(legacyBackup));
 check('legacy backup without dismissed suggestions is accepted', legacyRestored !== null);
 check('missing dismissed suggestions defaults to empty', legacyRestored?.dismissedSuggestions.length === 0);
+
+const preV6Backup = JSON.parse(raw);
+delete preV6Backup.rules;
+delete preV6Backup.ruleChanges;
+const preV6Restored = parseState(JSON.stringify(preV6Backup));
+check('pre-V6 backup is accepted', preV6Restored !== null);
+check('missing rules use defaults', preV6Restored?.rules.charTargets.linkedin[0] === 850);
+check('missing rule history defaults to empty', preV6Restored?.ruleChanges.length === 0);
+
+const invalidRules = JSON.parse(raw);
+invalidRules.rules = { charTargets: { linkedin: [1100, 850], facebook: [100, 300], x: [1, 280] } };
+check('inverted char targets rejected', parseState(JSON.stringify(invalidRules)) === null);
+
+const validDrafts = JSON.parse(raw);
+validDrafts.posts[0].drafts = {
+  linkedin: [{ id: 'd1', name: 'Version 1', text: 'First version', updatedAt: '2026-12-08T10:00:00.000Z' }],
+  facebook: [],
+  x: [],
+};
+const draftsRestored = parseState(JSON.stringify(validDrafts));
+check('valid drafts accepted', draftsRestored?.posts[0]?.drafts?.linkedin[0]?.text === 'First version');
+
+const invalidDrafts = JSON.parse(raw);
+invalidDrafts.posts[0].drafts = { linkedin: [{ id: 'd1', name: 'V1', text: 42, updatedAt: 'today' }], facebook: [], x: [] };
+check('non-string draft text rejected', parseState(JSON.stringify(invalidDrafts)) === null);
 
 const badDismissed = JSON.parse(raw);
 badDismissed.dismissedSuggestions = ['story:fs-01', 42];

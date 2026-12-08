@@ -11,7 +11,9 @@
     "check:engagement": "esbuild scripts/check-engagement.ts --bundle --platform=node --format=esm --outfile=.tmp/check-engagement.mjs --log-level=warning && node .tmp/check-engagement.mjs",
     "check:suggestions": "esbuild scripts/check-suggestions.ts --bundle --platform=node --format=esm --outfile=.tmp/check-suggestions.mjs --log-level=warning && node .tmp/check-suggestions.mjs",
     "check:dnd": "esbuild scripts/check-dnd.ts --bundle --platform=node --format=esm --outfile=.tmp/check-dnd.mjs --log-level=warning && node .tmp/check-dnd.mjs",
-    "verify": "npm run typecheck && npm run check:plan && npm run check:storage && npm run check:engagement && npm run check:suggestions && npm run check:dnd && npm run build"
+    "check:rules": "esbuild scripts/check-rules.ts --bundle --platform=node --format=esm --outfile=.tmp/check-rules.mjs --log-level=warning && node .tmp/check-rules.mjs",
+    "check:drafts": "esbuild scripts/check-drafts.ts --bundle --platform=node --format=esm --outfile=.tmp/check-drafts.mjs --log-level=warning && node .tmp/check-drafts.mjs",
+    "verify": "npm run typecheck && npm run check:plan && npm run check:storage && npm run check:engagement && npm run check:suggestions && npm run check:dnd && npm run check:rules && npm run check:drafts && npm run build"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

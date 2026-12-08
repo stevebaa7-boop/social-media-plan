@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { AppProvider, useApp, getMonthPosts, getPostMetrics } from './store';
-import { ViewType, Series, Post } from './types';
+import { ViewType, Series, Post, AppRules, PlatformKey } from './types';
 import { QA_CHECKS } from './data/initialData';
 import { comparePosts, detectGaps } from './lib/generateProgram';
 import { formatMonthFr, todayISO } from './lib/date';
@@ -9,6 +9,7 @@ import { downloadText } from './lib/files';
 import { monthToMarkdown } from './lib/exportMarkdown';
 import { ideaFromSuggestion, suggestIdeas } from './lib/suggestions';
 import { parsePostDragId, parseSlotDropId, postDragId, slotDropId } from './lib/dnd';
+import { validateCharTargets } from './lib/rules';
 import {
   DndContext,
   DragOverlay,
@@ -1225,6 +1226,68 @@ function IdeasLibrary() {
   );
 }
 
+function DraftVersions({ post, platform }: { post: Post; platform: PlatformKey }) {
+  const { dispatch } = useApp();
+  const [name, setName] = useState('');
+  const drafts = post.drafts?.[platform] ?? [];
+  const text = post.platforms[platform].text;
+
+  return (
+    <div className="mt-3 pt-3 border-t border-[#1E2A4A]">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-medium text-[#94A3B8]">Versions ({drafts.length})</p>
+        <span className="text-[10px] text-[#94A3B8]/60">20 max</span>
+      </div>
+      <div className="flex gap-2 mt-2">
+        <input
+          value={name}
+          onChange={e => setName(e.target.value)}
+          placeholder={`Version ${drafts.length + 1}`}
+          className="min-w-0 flex-1 bg-[#0D1530] border border-[#1E2A4A] rounded px-2 py-1 text-[10px] text-white outline-none focus:border-[#2BD9C5]/50"
+        />
+        <button
+          disabled={!text.trim()}
+          onClick={() => {
+            dispatch({ type: 'SAVE_POST_DRAFT', payload: { id: post.id, platform, name } });
+            setName('');
+          }}
+          className="px-2 py-1 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px] hover:text-white disabled:opacity-40"
+        >
+          Enregistrer
+        </button>
+      </div>
+      {drafts.length > 0 && (
+        <div className="mt-2 space-y-1 max-h-32 overflow-y-auto">
+          {drafts.map(draft => (
+            <div key={draft.id} className="flex items-center gap-2 bg-[#0D1530] rounded px-2 py-1">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] text-white truncate">{draft.name}</p>
+                <p className="text-[9px] text-[#94A3B8]">
+                  {new Date(draft.updatedAt).toLocaleDateString('fr-FR')} · {draft.text.length} car.
+                </p>
+              </div>
+              <button
+                onClick={() => dispatch({ type: 'UPDATE_POST_PLATFORM', payload: { id: post.id, platform, text: draft.text } })}
+                className="text-[10px] text-[#2BD9C5] hover:underline"
+              >
+                Charger
+              </button>
+              <button
+                onClick={() => dispatch({ type: 'DELETE_POST_DRAFT', payload: { id: post.id, platform, draftId: draft.id } })}
+                className="text-[10px] text-[#EF4444]"
+                aria-label={`Supprimer ${draft.name}`}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-[9px] text-[#94A3B8]/60 mt-1">Enregistrer fige le texte actuel ; Charger le remplace par la version choisie.</p>
+    </div>
+  );
+}
+
 function PostEditor() {
   const { state, dispatch } = useApp();
   const selectedPost = state.posts.find(p => p.id === state.selectedPostId);
@@ -1241,6 +1304,7 @@ function PostEditor() {
   }
 
   const series = state.series.find(s => s.id === selectedPost.seriesId);
+  const targets = state.rules.charTargets;
   const qaScore = selectedPost.qaChecks.filter(c => c).length;
   const theme = selectedPost.weeklyThemeId
     ? state.weeklyThemes.find(t => t.id === selectedPost.weeklyThemeId)
@@ -1321,10 +1385,10 @@ function PostEditor() {
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-medium text-[#0A66C2]">LinkedIn</h3>
             <span className={`text-xs ${
-              selectedPost.platforms.linkedin.charCount >= 850 && selectedPost.platforms.linkedin.charCount <= 1100
+              selectedPost.platforms.linkedin.charCount >= targets.linkedin[0] && selectedPost.platforms.linkedin.charCount <= targets.linkedin[1]
                 ? 'text-[#10B981]' : 'text-[#F59E0B]'
             }`}>
-              {selectedPost.platforms.linkedin.charCount} / 850–1100
+              {selectedPost.platforms.linkedin.charCount} / {targets.linkedin[0]}–{targets.linkedin[1]}
             </span>
           </div>
           <textarea
@@ -1339,6 +1403,7 @@ function PostEditor() {
               <p className="text-xs text-[#94A3B8] mt-1">{selectedPost.platforms.linkedin.frenchSummary}</p>
             </div>
           )}
+          <DraftVersions post={selectedPost} platform="linkedin" />
         </div>
 
         {/* Facebook */}
@@ -1346,10 +1411,10 @@ function PostEditor() {
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-medium text-[#1877F2]">Facebook</h3>
             <span className={`text-xs ${
-              selectedPost.platforms.facebook.charCount >= 100 && selectedPost.platforms.facebook.charCount <= 300
+              selectedPost.platforms.facebook.charCount >= targets.facebook[0] && selectedPost.platforms.facebook.charCount <= targets.facebook[1]
                 ? 'text-[#10B981]' : 'text-[#F59E0B]'
             }`}>
-              {selectedPost.platforms.facebook.charCount} / 100–300
+              {selectedPost.platforms.facebook.charCount} / {targets.facebook[0]}–{targets.facebook[1]}
             </span>
           </div>
           <textarea
@@ -1364,6 +1429,7 @@ function PostEditor() {
               <p className="text-xs text-[#94A3B8] mt-1">{selectedPost.platforms.facebook.frenchSummary}</p>
             </div>
           )}
+          <DraftVersions post={selectedPost} platform="facebook" />
         </div>
 
         {/* X */}
@@ -1371,10 +1437,10 @@ function PostEditor() {
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-medium text-white">X (Thread)</h3>
             <span className={`text-xs ${
-              selectedPost.platforms.x.charCount <= 280
+              selectedPost.platforms.x.charCount <= targets.x[1]
                 ? 'text-[#10B981]' : 'text-[#EF4444]'
             }`}>
-              {selectedPost.platforms.x.charCount} / 280 max
+              {selectedPost.platforms.x.charCount} / {targets.x[1]} max
             </span>
           </div>
           <textarea
@@ -1383,6 +1449,7 @@ function PostEditor() {
             className="w-full h-48 bg-[#0D1530] border border-[#1E2A4A] rounded-lg p-3 text-sm text-white resize-none focus:border-[#2BD9C5] focus:outline-none"
             placeholder="Thread X : 2-3 posts, 280 chars max, une idée par post..."
           />
+          <DraftVersions post={selectedPost} platform="x" />
         </div>
       </div>
 
@@ -1888,7 +1955,8 @@ function RoadmapView() {
               { version: 'V3', title: 'La mesure', date: 'Livré', status: 'done', desc: 'Saisie engagement après publication, comparaison matin/après-midi et par série, enseignements automatiques.' },
               { version: 'V4', title: 'Les idées', date: 'Livré', status: 'done', desc: 'Suggestions traçables à partir des idées en réserve, récits non planifiés et angles de thèmes inutilisés. Ajout en un clic, ignore persistant, aucun sujet imposé.' },
               { version: 'V5', title: 'Édition & planning', date: 'Livré', status: 'done', desc: 'Création/édition/archivage des idées, modification des séries (jour, fréquence, pause), glisser-déposer dans le planning avec échange de créneau.' },
-              { version: 'V6', title: 'Règles & brouillons', date: 'Cycle suivant', status: 'next', desc: 'Règles modifiables (fréquence, rappel, longueurs cibles), brouillons multiples, vues personnelles.' },
+              { version: 'V6', title: 'Règles & brouillons', date: 'Livré', status: 'done', desc: 'Longueurs cibles modifiables avec historique tracé, versions nommées par plateforme (enregistrer, charger, supprimer).' },
+              { version: 'V7', title: 'Vues personnelles', date: 'Cycle suivant', status: 'next', desc: 'Vues par série et par plateforme, liste de la semaine, export CSV et rappel conditionnel avant 9h.' },
             ].map(v => (
               <div key={v.version} className={`p-3 rounded-lg border ${
                 v.status === 'done' ? 'border-[#10B981]/30 bg-[#10B981]/5' :
@@ -1974,10 +2042,43 @@ function RoadmapView() {
   );
 }
 
+function cloneRules(rules: AppRules): AppRules {
+  return {
+    charTargets: {
+      linkedin: [rules.charTargets.linkedin[0], rules.charTargets.linkedin[1]],
+      facebook: [rules.charTargets.facebook[0], rules.charTargets.facebook[1]],
+      x: [rules.charTargets.x[0], rules.charTargets.x[1]],
+    },
+  };
+}
+
 function SettingsView() {
   const { state, dispatch } = useApp();
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [rulesDraft, setRulesDraft] = useState<AppRules>(() => cloneRules(state.rules));
+  const [ruleReason, setRuleReason] = useState('');
+  const [ruleMessage, setRuleMessage] = useState<string | null>(null);
+  const rulesError = validateCharTargets(rulesDraft.charTargets);
+
+  const setTarget = (platform: PlatformKey, index: 0 | 1, raw: string) => {
+    const parsed = Math.floor(Number(raw));
+    setRulesDraft(current => {
+      const target: [number, number] = [...current.charTargets[platform]];
+      target[index] = Number.isFinite(parsed) ? parsed : 0;
+      return { charTargets: { ...current.charTargets, [platform]: target } };
+    });
+  };
+
+  const saveRules = () => {
+    if (rulesError) {
+      setRuleMessage(rulesError);
+      return;
+    }
+    dispatch({ type: 'UPDATE_RULES', payload: { rules: rulesDraft, reason: ruleReason } });
+    setRuleReason('');
+    setRuleMessage('Règles enregistrées : les compteurs de l\'éditeur utilisent ces cibles.');
+  };
 
   const handleExportJson = () => {
     const raw = serializeState({
@@ -1989,6 +2090,8 @@ function SettingsView() {
       selectedMonth: state.selectedMonth,
       autoGenerate: state.autoGenerate,
       dismissedSuggestions: state.dismissedSuggestions,
+      rules: state.rules,
+      ruleChanges: state.ruleChanges,
     });
     downloadText(`dailyops-backup-${todayISO()}.json`, raw, 'application/json');
     setImportMessage('Backup JSON exporté.');
@@ -2051,6 +2154,74 @@ function SettingsView() {
           <div className="bg-[#0D1530] rounded-lg p-2">Après-midi : 2 passages/mois par série bimensuelle</div>
           <div className="bg-[#0D1530] rounded-lg p-2">Hors jour fixe : renommage automatique « Special Edition »</div>
         </div>
+      </div>
+
+      {/* Writing rules (V6) */}
+      <div className="bg-[#111C44] rounded-xl p-5 border border-[#1E2A4A]">
+        <h3 className="text-sm font-medium text-white">Règles de rédaction</h3>
+        <p className="text-xs text-[#94A3B8] mt-1">
+          Longueurs cibles utilisées par les compteurs de l'éditeur. Chaque changement est tracé avec sa raison.
+        </p>
+        <div className="mt-4 grid md:grid-cols-3 gap-3">
+          {(['linkedin', 'facebook', 'x'] as PlatformKey[]).map(platform => (
+            <div key={platform} className="bg-[#0D1530] rounded-lg p-3">
+              <p className="text-xs text-white font-medium">{platform === 'x' ? 'X' : platform === 'linkedin' ? 'LinkedIn' : 'Facebook'}</p>
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                <label className="block">
+                  <span className="text-[10px] text-[#94A3B8]">Min</span>
+                  <input
+                    type="number"
+                    value={rulesDraft.charTargets[platform][0]}
+                    onChange={e => setTarget(platform, 0, e.target.value)}
+                    className="mt-1 w-full bg-[#111C44] border border-[#1E2A4A] rounded px-2 py-1 text-xs text-white outline-none focus:border-[#2BD9C5]/50"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] text-[#94A3B8]">Max</span>
+                  <input
+                    type="number"
+                    value={rulesDraft.charTargets[platform][1]}
+                    onChange={e => setTarget(platform, 1, e.target.value)}
+                    className="mt-1 w-full bg-[#111C44] border border-[#1E2A4A] rounded px-2 py-1 text-xs text-white outline-none focus:border-[#2BD9C5]/50"
+                  />
+                </label>
+              </div>
+            </div>
+          ))}
+        </div>
+        <label className="block mt-3">
+          <span className="text-xs text-[#94A3B8]">Raison du changement (tracée dans l'historique)</span>
+          <input
+            value={ruleReason}
+            onChange={e => setRuleReason(e.target.value)}
+            placeholder="Ex. : raccourcir les posts LinkedIn pour améliorer la lecture mobile"
+            className="mt-1 w-full bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-[#2BD9C5]/50"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          <button
+            onClick={saveRules}
+            className="px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-xs font-medium hover:bg-[#2BD9C5]/90"
+          >
+            Enregistrer les règles
+          </button>
+          {rulesError && <span className="text-xs text-[#F59E0B]">{rulesError}</span>}
+        </div>
+        {ruleMessage && <p className="mt-2 text-xs text-[#2BD9C5]">{ruleMessage}</p>}
+
+        {state.ruleChanges.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-[#1E2A4A]">
+            <p className="text-xs font-medium text-[#94A3B8] mb-2">Derniers changements</p>
+            <ul className="space-y-1">
+              {state.ruleChanges.slice(0, 5).map(change => (
+                <li key={change.id} className="text-[11px] text-[#94A3B8]">
+                  <span className="text-white">{change.field}</span> : {change.previous} → {change.next}
+                  <span className="text-[#94A3B8]/70"> — {change.reason} · {new Date(change.at).toLocaleString('fr-FR')}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* Data & backup */}

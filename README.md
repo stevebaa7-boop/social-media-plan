@@ -64,6 +64,13 @@ Actions : **Ajouter aux idées** crée une idée dans la bibliothèque (et retir
 
 Toutes ces modifications sont persistées comme le reste de l'état.
 
+## Règles et brouillons (V6)
+
+- **Règles → Règles de rédaction** : les longueurs cibles LinkedIn, Facebook et X sont modifiables (min/max entiers, validation). Elles pilotent les compteurs de l'éditeur. Chaque changement crée une entrée d'historique (champ, ancienne valeur, nouvelle valeur, raison, date), conservée dans le backup. Les fréquences et jours fixes se règlent dans l'écran Séries depuis la V5.
+- **Éditeur → Versions** : chaque plateforme dispose de versions nommées (20 maximum). « Enregistrer » fige le texte actuel, « Charger » remplace le texte par la version choisie, « Supprimer » retire une version. Les textes actifs restent inchangés tant que tu ne charges pas une version.
+
+Règles, historique et versions sont persistés et validés à l'import ; les backups antérieurs sans ces champs restent acceptés avec les valeurs par défaut.
+
 ## Commandes
 
 ```bash
@@ -75,7 +82,9 @@ npm run check:storage  # vérifie le cycle sauvegarde/restauration et rejette le
 npm run check:engagement # vérifie les agrégations et les enseignements de la mesure
 npm run check:suggestions # vérifie sources, exclusions, priorités et conversion des suggestions
 npm run check:dnd    # vérifie les identifiants de glisser-déposer du planning
-npm run verify         # typecheck + check:plan + check:storage + check:engagement + check:suggestions + check:dnd + build
+npm run check:rules  # vérifie les cibles de longueur et l'historique des règles
+npm run check:drafts # vérifie les versions de texte par plateforme
+npm run verify         # typecheck + check:plan + check:storage + check:engagement + check:suggestions + check:dnd + check:rules + check:drafts + build
 ```
 
 ## Structure
@@ -90,6 +99,8 @@ src/
   lib/engagement.ts       agrégations matin/après-midi, par série, enseignements
   lib/suggestions.ts      moteur de suggestions (idées, récits, thèmes)
   lib/dnd.ts              identifiants de glisser-déposer du planning
+  lib/rules.ts            règles de rédaction, validation, historique des changements
+  lib/drafts.ts           versions de texte par plateforme
   data/initialData.ts     18 séries, 9 récits, 5 thèmes, idées, programme initial
   store.tsx               état, génération, métriques, suggestions ignorées
   App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels, mesure
@@ -98,6 +109,8 @@ scripts/check-storage.ts  contrôle de la persistance et des imports
 scripts/check-engagement.ts contrôle des agrégations et des enseignements
 scripts/check-suggestions.ts contrôle du moteur de suggestions
 scripts/check-dnd.ts    contrôle des identifiants de glisser-déposer
+scripts/check-rules.ts  contrôle des règles de rédaction
+scripts/check-drafts.ts contrôle des versions de texte
 ```
 
 ## État actuel
@@ -109,13 +122,14 @@ scripts/check-dnd.ts    contrôle des identifiants de glisser-déposer
 - ✅ Mesure d'engagement : saisie post-publication, comparaisons matin/après-midi et par série, enseignements
 - ✅ Suggestions traçables à partir des idées, récits et thèmes, avec ajout en un clic et ignore persistant
 - ✅ Édition des idées et des séries, archivage/restauration, glisser-déposer dans le planning
-- ✅ Contrôles automatisés : invariants du programme, persistance, mesure, suggestions et drag & drop
+- ✅ Règles de rédaction modifiables et tracées, versions de texte par plateforme
+- ✅ Contrôles automatisés : programme, persistance, mesure, suggestions, drag & drop, règles et versions
 
 ## Roadmap et limites connues
 
 Ce qui reste à faire, volontairement listé ici :
 
-- **Règles et brouillons (V6)** : règles modifiables (fréquence, rappel, longueurs cibles), brouillons multiples et vues personnelles prévues par le document.
+- **Vues personnelles (V7)** : vues par série et par plateforme, liste « cette semaine », export CSV et rappel conditionnel avant 9h prévus par le document.
 - **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire.
 - **Récits terrain** : FS-08 et FS-09 doivent être validés (faits FortiGate et Cisco FTD) avant toute publication ; les textes complets FS-01 à FS-07 restent à rédiger.
 - **Visuels** : l'écran Visuels contient les briefs et prompts ; aucune génération d'image n'est intégrée, chaque visuel reste à produire et valider manuellement.

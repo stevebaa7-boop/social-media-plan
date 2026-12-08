@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useReducer, useRef, ReactNode } from 'react';
-import { Post, Series, Idea, FieldStory, WeeklyTheme, ViewType, PostStatus, VisualStatus } from './types';
+import { Post, Series, Idea, FieldStory, WeeklyTheme, ViewType, PostStatus, VisualStatus, AppRules, RuleChange, PlatformKey } from './types';
 import { SERIES, INITIAL_POSTS, FIELD_STORIES, WEEKLY_THEMES, IDEAS } from './data/initialData';
 import {
   LAUNCH_MONTH,
@@ -10,6 +10,8 @@ import {
 } from './lib/generateProgram';
 import { todayISO } from './lib/date';
 import { emptyMetrics } from './lib/engagement';
+import { DEFAULT_RULES, diffRuleChanges, validateCharTargets } from './lib/rules';
+import { deleteDraft, saveDraft } from './lib/drafts';
 import { clearState, loadState, saveState, PersistedState } from './lib/storage';
 
 interface AppState {
@@ -24,6 +26,8 @@ interface AppState {
   sidebarOpen: boolean;
   autoGenerate: boolean;
   dismissedSuggestions: string[];
+  rules: AppRules;
+  ruleChanges: RuleChange[];
 }
 
 type Action =
@@ -46,7 +50,10 @@ type Action =
   | { type: 'RESET_STATE' }
   | { type: 'IMPORT_STATE'; payload: PersistedState }
   | { type: 'DISMISS_SUGGESTION'; payload: string }
-  | { type: 'RESTORE_SUGGESTIONS' };
+  | { type: 'RESTORE_SUGGESTIONS' }
+  | { type: 'UPDATE_RULES'; payload: { rules: AppRules; reason: string } }
+  | { type: 'SAVE_POST_DRAFT'; payload: { id: string; platform: PlatformKey; name: string } }
+  | { type: 'DELETE_POST_DRAFT'; payload: { id: string; platform: PlatformKey; draftId: string } };
 
 function defaultState(): AppState {
   return {
@@ -61,6 +68,8 @@ function defaultState(): AppState {
     sidebarOpen: true,
     autoGenerate: true,
     dismissedSuggestions: [],
+    rules: DEFAULT_RULES,
+    ruleChanges: [],
   };
 }
 
@@ -74,6 +83,8 @@ function toPersisted(state: AppState): PersistedState {
     selectedMonth: state.selectedMonth,
     autoGenerate: state.autoGenerate,
     dismissedSuggestions: state.dismissedSuggestions,
+    rules: state.rules,
+    ruleChanges: state.ruleChanges,
   };
 }
 
@@ -220,6 +231,39 @@ function reducer(state: AppState, action: Action): AppState {
         }),
       };
     }
+    case 'UPDATE_RULES': {
+      if (validateCharTargets(action.payload.rules.charTargets) !== null) return state;
+      const at = new Date().toISOString();
+      const changes = diffRuleChanges(
+        state.rules,
+        action.payload.rules,
+        action.payload.reason,
+        at,
+        (index) => `rule-${Date.now()}-${index}`,
+      );
+      if (changes.length === 0) return state;
+      return {
+        ...state,
+        rules: action.payload.rules,
+        ruleChanges: [...changes, ...state.ruleChanges].slice(0, 50),
+      };
+    }
+    case 'SAVE_POST_DRAFT': {
+      const { id, platform, name } = action.payload;
+      return {
+        ...state,
+        posts: state.posts.map(p =>
+          p.id === id ? saveDraft(p, platform, name, `draft-${Date.now()}`, new Date().toISOString()) : p,
+        ),
+      };
+    }
+    case 'DELETE_POST_DRAFT': {
+      const { id, platform, draftId } = action.payload;
+      return {
+        ...state,
+        posts: state.posts.map(p => p.id === id ? deleteDraft(p, platform, draftId) : p),
+      };
+    }
     case 'RESET_STATE': {
       clearState();
       return { ...defaultState(), sidebarOpen: state.sidebarOpen };
@@ -270,6 +314,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     state.selectedMonth,
     state.autoGenerate,
     state.dismissedSuggestions,
+    state.rules,
+    state.ruleChanges,
   ]);
 
   // Flush on tab close / unmount so the last change is not lost.

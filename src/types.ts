@@ -1,6 +1,31 @@
 export type PostStatus = 'idea' | 'draft' | 'ready' | 'scheduled' | 'published';
 export type VisualStatus = 'none' | 'brief_ready' | 'model_validated' | 'to_redo';
 export type SlotTime = 'morning' | 'afternoon';
+export type PlatformKey = 'linkedin' | 'facebook' | 'x';
+
+export interface TextDraft {
+  id: string;
+  name: string;
+  text: string;
+  updatedAt: string;
+}
+
+export interface AppRules {
+  charTargets: {
+    linkedin: [number, number];
+    facebook: [number, number];
+    x: [number, number];
+  };
+}
+
+export interface RuleChange {
+  id: string;
+  at: string;
+  field: string;
+  previous: string;
+  next: string;
+  reason: string;
+}
 
 export interface Series {
   id: string;
@@ -39,6 +64,8 @@ export interface Post {
   fieldStoryId?: string;
   weeklyThemeId?: string;
   notes: string;
+  /** Named text versions per platform (V6). */
+  drafts?: Record<PlatformKey, TextDraft[]>;
   metrics?: {
     impressions: number;
     reach: number;

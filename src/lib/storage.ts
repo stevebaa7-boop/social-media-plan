@@ -1,4 +1,5 @@
-import { FieldStory, Idea, Post, Series, WeeklyTheme } from '../types';
+import { AppRules, FieldStory, Idea, Post, RuleChange, Series, TextDraft, WeeklyTheme } from '../types';
+import { DEFAULT_RULES, parseRules } from './rules';
 
 export const STORAGE_KEY = 'dailyops.content-plan.v1';
 export const STORAGE_VERSION = 1;
@@ -14,6 +15,9 @@ export interface PersistedState {
   autoGenerate: boolean;
   /** Suggestions ignored by Steve (V4). */
   dismissedSuggestions: string[];
+  /** Writing rules and their change history (V6). */
+  rules: AppRules;
+  ruleChanges: RuleChange[];
 }
 
 interface StoredPayload extends PersistedState {
@@ -34,10 +38,42 @@ function isMetrics(value: unknown): boolean {
   );
 }
 
+function isTextDraft(value: unknown): value is TextDraft {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.text === 'string' &&
+    typeof value.updatedAt === 'string'
+  );
+}
+
+function isRuleChange(value: unknown): value is RuleChange {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.at === 'string' &&
+    typeof value.field === 'string' &&
+    typeof value.previous === 'string' &&
+    typeof value.next === 'string' &&
+    typeof value.reason === 'string'
+  );
+}
+
 function isPost(value: unknown): value is Post {
   if (!isRecord(value)) return false;
   // Optional engagement metrics (V3): validated when present.
   if (value.metrics !== undefined && !isMetrics(value.metrics)) return false;
+  // Optional named drafts (V6): three arrays of text versions when present.
+  if (value.drafts !== undefined) {
+    const drafts = value.drafts;
+    if (!isRecord(drafts)) return false;
+    const platforms = ['linkedin', 'facebook', 'x'];
+    const valid = platforms.every(
+      (platform) => Array.isArray(drafts[platform]) && (drafts[platform] as unknown[]).every(isTextDraft),
+    );
+    if (!valid) return false;
+  }
   return (
     typeof value.id === 'string' &&
     typeof value.seriesId === 'string' &&
@@ -106,6 +142,12 @@ export function parseState(raw: string | null): PersistedState | null {
     const dismissed = data.dismissedSuggestions ?? [];
     if (!Array.isArray(dismissed) || !dismissed.every((id) => typeof id === 'string')) return null;
 
+    // Writing rules (V6) are optional for backward compatibility.
+    const rules = data.rules === undefined ? DEFAULT_RULES : parseRules(data.rules);
+    if (!rules) return null;
+    const ruleChanges = data.ruleChanges ?? [];
+    if (!Array.isArray(ruleChanges) || !ruleChanges.every(isRuleChange)) return null;
+
     const { posts, series, ideas, fieldStories, weeklyThemes } = data;
     if (!Array.isArray(posts) || !posts.every(isPost)) return null;
     if (!Array.isArray(series) || !series.every(isSeries)) return null;
@@ -122,6 +164,8 @@ export function parseState(raw: string | null): PersistedState | null {
       selectedMonth: data.selectedMonth,
       autoGenerate: data.autoGenerate,
       dismissedSuggestions: dismissed,
+      rules,
+      ruleChanges,
     };
   } catch {
     return null;
