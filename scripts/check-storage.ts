@@ -30,6 +30,7 @@ const fixture: PersistedState = {
   weeklyThemes: WEEKLY_THEMES,
   selectedMonth: '2026-12',
   autoGenerate: true,
+  dismissedSuggestions: ['story:fs-02', 'theme:theme-dhcp:root-cause'],
 };
 
 const raw = serializeState(fixture);
@@ -45,6 +46,7 @@ check('field stories restored', restored?.fieldStories.length === fixture.fieldS
 check('weekly themes restored', restored?.weeklyThemes.length === fixture.weeklyThemes.length);
 check('selected month restored', restored?.selectedMonth === fixture.selectedMonth);
 check('auto-generate flag restored', restored?.autoGenerate === fixture.autoGenerate);
+check('dismissed suggestions restored', restored?.dismissedSuggestions.join('|') === fixture.dismissedSuggestions.join('|'));
 check('post ids identical', restored?.posts.map((post) => post.id).join('|') === fixture.posts.map((post) => post.id).join('|'));
 check('post texts identical', restored?.posts[0]?.platforms.linkedin.text === fixture.posts[0]?.platforms.linkedin.text);
 check('serialized payload is versioned', JSON.parse(raw).version === STORAGE_VERSION);
@@ -66,6 +68,16 @@ check('posts not an array', parseState(JSON.stringify({ ...JSON.parse(raw), post
 const tampered = JSON.parse(raw);
 tampered.posts[0].slot = 'evening';
 check('invalid slot rejected', parseState(JSON.stringify(tampered)) === null);
+
+const legacyBackup = JSON.parse(raw);
+delete legacyBackup.dismissedSuggestions;
+const legacyRestored = parseState(JSON.stringify(legacyBackup));
+check('legacy backup without dismissed suggestions is accepted', legacyRestored !== null);
+check('missing dismissed suggestions defaults to empty', legacyRestored?.dismissedSuggestions.length === 0);
+
+const badDismissed = JSON.parse(raw);
+badDismissed.dismissedSuggestions = ['story:fs-01', 42];
+check('non-string dismissed suggestion rejected', parseState(JSON.stringify(badDismissed)) === null);
 
 const missingPlatform = JSON.parse(raw);
 delete missingPlatform.posts[0].platforms.x;

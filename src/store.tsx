@@ -23,6 +23,7 @@ interface AppState {
   selectedPostId: string | null;
   sidebarOpen: boolean;
   autoGenerate: boolean;
+  dismissedSuggestions: string[];
 }
 
 type Action =
@@ -42,7 +43,9 @@ type Action =
   | { type: 'UPDATE_SERIES'; payload: { id: string; updates: Partial<Series> } }
   | { type: 'MOVE_POST'; payload: { id: string; newDate: string; newSlot: 'morning' | 'afternoon' } }
   | { type: 'RESET_STATE' }
-  | { type: 'IMPORT_STATE'; payload: PersistedState };
+  | { type: 'IMPORT_STATE'; payload: PersistedState }
+  | { type: 'DISMISS_SUGGESTION'; payload: string }
+  | { type: 'RESTORE_SUGGESTIONS' };
 
 function defaultState(): AppState {
   return {
@@ -56,6 +59,7 @@ function defaultState(): AppState {
     selectedPostId: null,
     sidebarOpen: true,
     autoGenerate: true,
+    dismissedSuggestions: [],
   };
 }
 
@@ -68,6 +72,7 @@ function toPersisted(state: AppState): PersistedState {
     weeklyThemes: state.weeklyThemes,
     selectedMonth: state.selectedMonth,
     autoGenerate: state.autoGenerate,
+    dismissedSuggestions: state.dismissedSuggestions,
   };
 }
 
@@ -213,6 +218,12 @@ function reducer(state: AppState, action: Action): AppState {
       clearState();
       return { ...defaultState(), sidebarOpen: state.sidebarOpen };
     }
+    case 'DISMISS_SUGGESTION':
+      return state.dismissedSuggestions.includes(action.payload)
+        ? state
+        : { ...state, dismissedSuggestions: [...state.dismissedSuggestions, action.payload] };
+    case 'RESTORE_SUGGESTIONS':
+      return { ...state, dismissedSuggestions: [] };
     case 'IMPORT_STATE': {
       const imported: AppState = {
         ...defaultState(),
@@ -252,6 +263,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     state.weeklyThemes,
     state.selectedMonth,
     state.autoGenerate,
+    state.dismissedSuggestions,
   ]);
 
   // Flush on tab close / unmount so the last change is not lost.

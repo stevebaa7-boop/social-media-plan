@@ -7,6 +7,7 @@ import { formatMonthFr, todayISO } from './lib/date';
 import { parseState, serializeState } from './lib/storage';
 import { downloadText } from './lib/files';
 import { monthToMarkdown } from './lib/exportMarkdown';
+import { ideaFromSuggestion, suggestIdeas } from './lib/suggestions';
 import {
   METRIC_FIELDS,
   METRIC_LABELS_FR,
@@ -682,7 +683,41 @@ function SeriesView() {
 
 function IdeasLibrary() {
   const { state, dispatch } = useApp();
-  const [tab, setTab] = useState<'ideas' | 'stories' | 'themes'>('ideas');
+  const [tab, setTab] = useState<'suggestions' | 'ideas' | 'stories' | 'themes'>('suggestions');
+
+  const suggestions = suggestIdeas({
+    ideas: state.ideas,
+    fieldStories: state.fieldStories,
+    weeklyThemes: state.weeklyThemes,
+    posts: state.posts,
+    series: state.series,
+    dismissed: state.dismissedSuggestions,
+    today: todayISO(),
+  });
+
+  const acceptSuggestion = (suggestionId: string) => {
+    const suggestion = suggestions.find(s => s.id === suggestionId);
+    if (!suggestion) return;
+    const idea = ideaFromSuggestion(suggestion, `idea-sug-${Date.now()}`, todayISO());
+    dispatch({ type: 'ADD_IDEA', payload: idea });
+    dispatch({ type: 'DISMISS_SUGGESTION', payload: suggestion.id });
+  };
+
+  const kindLabel = (kind: 'field_story' | 'weekly_theme' | 'idea') => {
+    switch (kind) {
+      case 'field_story': return 'Récit';
+      case 'weekly_theme': return 'Thème';
+      case 'idea': return 'Idée';
+    }
+  };
+
+  const kindColor = (kind: 'field_story' | 'weekly_theme' | 'idea') => {
+    switch (kind) {
+      case 'field_story': return 'bg-[#2BD9C5]/10 text-[#2BD9C5]';
+      case 'weekly_theme': return 'bg-[#8B5CF6]/10 text-[#8B5CF6]';
+      case 'idea': return 'bg-[#F59E0B]/10 text-[#F59E0B]';
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -694,6 +729,7 @@ function IdeasLibrary() {
       {/* Tabs */}
       <div className="flex gap-1 bg-[#0D1530] p-1 rounded-xl w-fit">
         {[
+          { key: 'suggestions' as const, label: `Suggestions (${suggestions.length})` },
           { key: 'ideas' as const, label: `Idées (${state.ideas.length})` },
           { key: 'stories' as const, label: `Récits (${state.fieldStories.length})` },
           { key: 'themes' as const, label: `Thèmes (${state.weeklyThemes.length})` },
@@ -709,6 +745,85 @@ function IdeasLibrary() {
           </button>
         ))}
       </div>
+
+      {/* Suggestions (V4) */}
+      {tab === 'suggestions' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 bg-[#111C44] rounded-xl p-4 border border-[#2BD9C5]/20">
+            <div className="flex items-start gap-3">
+              <Sparkles size={18} className="text-[#2BD9C5] mt-0.5 shrink-0" />
+              <div>
+                <h3 className="text-sm font-medium text-white">Pistes dérivées de tes données</h3>
+                <p className="text-xs text-[#94A3B8] mt-1">
+                  Chaque suggestion vient d'une idée en réserve, d'un récit non planifié ou d'un angle de thème inutilisé.
+                  Rien n'est inventé : la source et la raison sont affichées, et rien n'est planifié sans ton accord.
+                </p>
+              </div>
+            </div>
+            {state.dismissedSuggestions.length > 0 && (
+              <button
+                onClick={() => dispatch({ type: 'RESTORE_SUGGESTIONS' })}
+                className="shrink-0 px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-xs hover:text-white"
+              >
+                Réafficher les ignorées ({state.dismissedSuggestions.length})
+              </button>
+            )}
+          </div>
+
+          {suggestions.length === 0 ? (
+            <div className="bg-[#111C44] rounded-xl p-6 border border-[#1E2A4A] text-center">
+              <p className="text-sm text-white">Aucune suggestion pour l'instant.</p>
+              <p className="text-xs text-[#94A3B8] mt-1">
+                Ajoute une idée, un récit ou un thème, ou réaffiche les suggestions ignorées.
+              </p>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 gap-3">
+              {suggestions.map(suggestion => (
+                <div key={suggestion.id} className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A] flex flex-col">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-medium text-white">{suggestion.title}</h3>
+                    <span className={`px-2 py-0.5 rounded text-[10px] shrink-0 ${kindColor(suggestion.kind)}`}>
+                      {kindLabel(suggestion.kind)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#94A3B8] mt-2">{suggestion.description}</p>
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <span className="px-2 py-0.5 bg-[#0D1530] text-[#2BD9C5] rounded text-[10px]">{suggestion.sourceLabel}</span>
+                    {suggestion.seriesId && (
+                      <span className="px-2 py-0.5 bg-[#1E2A4A] text-[#94A3B8] rounded text-[10px]">
+                        {state.series.find(s => s.id === suggestion.seriesId)?.name}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#94A3B8] mt-2">{suggestion.reason}</p>
+                  {suggestion.warning && (
+                    <p className="text-[11px] text-[#F59E0B] mt-2">⚠ {suggestion.warning}</p>
+                  )}
+                  <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[#1E2A4A]">
+                    {suggestion.kind !== 'idea' ? (
+                      <button
+                        onClick={() => acceptSuggestion(suggestion.id)}
+                        className="px-3 py-1.5 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-xs font-medium hover:bg-[#2BD9C5]/90"
+                      >
+                        Ajouter aux idées
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-[#94A3B8]">Déjà dans la bibliothèque</span>
+                    )}
+                    <button
+                      onClick={() => dispatch({ type: 'DISMISS_SUGGESTION', payload: suggestion.id })}
+                      className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-xs hover:text-white"
+                    >
+                      Ignorer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Ideas */}
       {tab === 'ideas' && (
@@ -1469,7 +1584,8 @@ function RoadmapView() {
               { version: 'V1', title: 'Le Sheet, en mieux', date: '30 nov – 6 déc', status: 'done', desc: 'Dashboard, planning, bibliothèque, rédaction par plateforme. Import du Sheet tel quel.' },
               { version: 'V2', title: 'Le programme automatique', date: '7 – 10 déc', status: 'done', desc: 'Génération du mois, détection des trous, persistance locale, export/import JSON et Markdown.' },
               { version: 'V3', title: 'La mesure', date: 'Livré', status: 'done', desc: 'Saisie engagement après publication, comparaison matin/après-midi et par série, enseignements automatiques.' },
-              { version: 'V4', title: 'Les idées', date: 'Cycle suivant', status: 'next', desc: 'Suggestions à partir des récits et thèmes, sans jamais imposer un sujet.' },
+              { version: 'V4', title: 'Les idées', date: 'Livré', status: 'done', desc: 'Suggestions traçables à partir des idées en réserve, récits non planifiés et angles de thèmes inutilisés. Ajout en un clic, ignore persistant, aucun sujet imposé.' },
+              { version: 'V5', title: 'Personnalisation', date: 'Cycle suivant', status: 'next', desc: 'Édition des idées et séries, glisser-déposer, règles modifiables (fréquence, rappel, longueurs), brouillons multiples.' },
             ].map(v => (
               <div key={v.version} className={`p-3 rounded-lg border ${
                 v.status === 'done' ? 'border-[#10B981]/30 bg-[#10B981]/5' :
@@ -1569,6 +1685,7 @@ function SettingsView() {
       weeklyThemes: state.weeklyThemes,
       selectedMonth: state.selectedMonth,
       autoGenerate: state.autoGenerate,
+      dismissedSuggestions: state.dismissedSuggestions,
     });
     downloadText(`dailyops-backup-${todayISO()}.json`, raw, 'application/json');
     setImportMessage('Backup JSON exporté.');

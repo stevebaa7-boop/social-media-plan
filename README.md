@@ -44,6 +44,18 @@ L'onglet **Mesure** sert à exploiter les posts une fois publiés :
 
 Règles de rigueur : la saisie est **manuelle et post-publication**, toutes plateformes confondues. Un post n'est compté comme mesuré que si au moins un chiffre est supérieur à 0 ; rien n'est estimé, extrapolé ni inventé. Sans saisie, les comparaisons restent vides. L'écran **Roadmap** affiche les totaux réels du mois et ouvre directement la Mesure.
 
+## Suggestions d'idées (V4)
+
+L'onglet **Bibliothèque → Suggestions** propose des pistes éditoriales dérivées exclusivement de tes données :
+
+- **Idées en réserve** actives et jamais planifiées.
+- **Récits terrain** jamais rattachés à un post ; les récits validés sont prioritaires, ceux marqués « À valider » sont déprioritisés et affichent un avertissement.
+- **Angles de thèmes hebdomadaires** jamais planifiés, avec la semaine concernée ; les semaines passées sont déprioritisées.
+
+Chaque carte affiche la **source**, la **série pressentie** et la **raison** de la suggestion. Les titres et descriptions sont copiés tels quels depuis la source : aucun sujet n'est inventé et rien n'est planifié automatiquement. Les idées, récits ou angles déjà utilisés sont exclus, les titres en double sont dédupliqués.
+
+Actions : **Ajouter aux idées** crée une idée dans la bibliothèque (et retire la suggestion), **Ignorer** masque la suggestion de façon persistante (sauvegardée dans le localStorage et le backup JSON), **Réafficher les ignorées** les restaure. Les anciens backups sans ce champ restent compatibles.
+
 ## Commandes
 
 ```bash
@@ -53,7 +65,8 @@ npm run typecheck      # TypeScript strict
 npm run check:plan     # vérifie 24 mois d'invariants (jours fixes, fréquences, doublons…)
 npm run check:storage  # vérifie le cycle sauvegarde/restauration et rejette les backups invalides
 npm run check:engagement # vérifie les agrégations et les enseignements de la mesure
-npm run verify         # typecheck + check:plan + check:storage + check:engagement + build
+npm run check:suggestions # vérifie sources, exclusions, priorités et conversion des suggestions
+npm run verify         # typecheck + check:plan + check:storage + check:engagement + check:suggestions + build
 ```
 
 ## Structure
@@ -66,12 +79,14 @@ src/
   lib/files.ts            téléchargement des exports dans le navigateur
   lib/exportMarkdown.ts   export lisible du planning mensuel
   lib/engagement.ts       agrégations matin/après-midi, par série, enseignements
+  lib/suggestions.ts      moteur de suggestions (idées, récits, thèmes)
   data/initialData.ts     18 séries, 9 récits, 5 thèmes, idées, programme initial
-  store.tsx               état, génération automatique, déplacement/échange, métriques
+  store.tsx               état, génération, métriques, suggestions ignorées
   App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels, mesure
 scripts/check-plan.ts     contrôle automatisé des invariants
 scripts/check-storage.ts  contrôle de la persistance et des imports
 scripts/check-engagement.ts contrôle des agrégations et des enseignements
+scripts/check-suggestions.ts contrôle du moteur de suggestions
 ```
 
 ## État actuel
@@ -81,13 +96,14 @@ scripts/check-engagement.ts contrôle des agrégations et des enseignements
 - ✅ 9 récits terrain (FS-08/FS-09 marqués à valider), 5 thèmes, 18 séries
 - ✅ Persistance locale automatique, backup JSON, import validé, export Markdown et réinitialisation
 - ✅ Mesure d'engagement : saisie post-publication, comparaisons matin/après-midi et par série, enseignements
-- ✅ Contrôles automatisés : 24 mois d'invariants, cycle sauvegarde/restauration, agrégations de mesure
+- ✅ Suggestions traçables à partir des idées, récits et thèmes, avec ajout en un clic et ignore persistant
+- ✅ Contrôles automatisés : invariants du programme, persistance, mesure et suggestions
 
 ## Roadmap et limites connues
 
 Ce qui reste à faire, volontairement listé ici :
 
-- **Suggestions d'idées (V4)** : proposer des angles à partir des récits et thèmes existants, sans jamais imposer un sujet ni générer de contenu à ta place.
+- **Personnalisation (V5)** : règles modifiables (fréquence, rappel, longueurs cibles), brouillons multiples et vues personnelles prévues par le document.
 - **Édition des idées et des séries** : créer/modifier une idée depuis la bibliothèque, mettre une série en pause ou changer son jour fixe depuis l'écran Séries.
 - **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire, comme les règles modifiables (fréquence, rappel, longueurs cibles) et les brouillons multiples prévus au document.
 - **Glisser-déposer dans le planning** : le déplacement existe via l'éditeur (échange de créneau + renommage Special Edition), pas encore en drag & drop direct dans la grille.

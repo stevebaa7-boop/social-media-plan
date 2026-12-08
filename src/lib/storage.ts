@@ -12,6 +12,8 @@ export interface PersistedState {
   weeklyThemes: WeeklyTheme[];
   selectedMonth: string;
   autoGenerate: boolean;
+  /** Suggestions ignored by Steve (V4). */
+  dismissedSuggestions: string[];
 }
 
 interface StoredPayload extends PersistedState {
@@ -100,6 +102,10 @@ export function parseState(raw: string | null): PersistedState | null {
     if (typeof data.selectedMonth !== 'string' || !/^\d{4}-\d{2}$/.test(data.selectedMonth)) return null;
     if (typeof data.autoGenerate !== 'boolean') return null;
 
+    // Dismissed suggestions were added after the first backups: absent means [].
+    const dismissed = data.dismissedSuggestions ?? [];
+    if (!Array.isArray(dismissed) || !dismissed.every((id) => typeof id === 'string')) return null;
+
     const { posts, series, ideas, fieldStories, weeklyThemes } = data;
     if (!Array.isArray(posts) || !posts.every(isPost)) return null;
     if (!Array.isArray(series) || !series.every(isSeries)) return null;
@@ -115,6 +121,7 @@ export function parseState(raw: string | null): PersistedState | null {
       weeklyThemes,
       selectedMonth: data.selectedMonth,
       autoGenerate: data.autoGenerate,
+      dismissedSuggestions: dismissed,
     };
   } catch {
     return null;
