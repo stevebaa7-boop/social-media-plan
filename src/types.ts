@@ -10,7 +10,16 @@ export interface TextDraft {
   updatedAt: string;
 }
 
+export interface ShortVideoContent {
+  caption: string;
+  script: string;
+  hashtags: string;
+  duration: number;
+}
+
 export interface AppRules {
+  /** Preview/visual font, free fonts only. Never claimed to affect platforms. */
+  previewFont: string;
   /** Conditional in-app reminder for the 9h post (V7), HH:MM local time. */
   reminderTime: string;
   charTargets: {
@@ -68,6 +77,8 @@ export interface Post {
   notes: string;
   /** Named text versions per platform (V6). */
   drafts?: Record<PlatformKey, TextDraft[]>;
+  /** Short vertical video content: YouTube Shorts and TikTok. */
+  shorts?: Record<'youtube' | 'tiktok', ShortVideoContent>;
   metrics?: {
     impressions: number;
     reach: number;

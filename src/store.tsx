@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useReducer, useRef, ReactNode } from 'react';
-import { Post, Series, Idea, FieldStory, WeeklyTheme, ViewType, PostStatus, VisualStatus, AppRules, RuleChange, PlatformKey } from './types';
+import { Post, Series, Idea, FieldStory, WeeklyTheme, ViewType, PostStatus, VisualStatus, AppRules, RuleChange, PlatformKey, ShortVideoContent } from './types';
 import { SERIES, INITIAL_POSTS, FIELD_STORIES, WEEKLY_THEMES, IDEAS } from './data/initialData';
 import {
   LAUNCH_MONTH,
@@ -13,6 +13,7 @@ import { emptyMetrics } from './lib/engagement';
 import { DEFAULT_RULES, diffRuleChanges, validateCharTargets } from './lib/rules';
 import { isValidReminderTime } from './lib/reminder';
 import { deleteDraft, saveDraft } from './lib/drafts';
+import { updateShort } from './lib/shorts';
 import { clearState, loadState, saveState, PersistedState } from './lib/storage';
 
 interface AppState {
@@ -54,7 +55,8 @@ type Action =
   | { type: 'RESTORE_SUGGESTIONS' }
   | { type: 'UPDATE_RULES'; payload: { rules: AppRules; reason: string } }
   | { type: 'SAVE_POST_DRAFT'; payload: { id: string; platform: PlatformKey; name: string } }
-  | { type: 'DELETE_POST_DRAFT'; payload: { id: string; platform: PlatformKey; draftId: string } };
+  | { type: 'DELETE_POST_DRAFT'; payload: { id: string; platform: PlatformKey; draftId: string } }
+  | { type: 'UPDATE_POST_SHORT'; payload: { id: string; channel: 'youtube' | 'tiktok'; updates: Partial<ShortVideoContent> } };
 
 function defaultState(): AppState {
   return {
@@ -264,6 +266,13 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         posts: state.posts.map(p => p.id === id ? deleteDraft(p, platform, draftId) : p),
+      };
+    }
+    case 'UPDATE_POST_SHORT': {
+      const { id, channel, updates } = action.payload;
+      return {
+        ...state,
+        posts: state.posts.map(p => p.id === id ? updateShort(p, channel, updates) : p),
       };
     }
     case 'RESET_STATE': {

@@ -77,6 +77,16 @@ Règles, historique et versions sont persistés et validés à l'import ; les ba
 - **Export CSV** : disponible pour la semaine filtrée et pour le mois dans **Règles → Données et sauvegarde**. Fichier Excel-friendly (BOM UTF-8, CRLF, cellules échappées), avec statuts, compteurs et métriques réelles ; les métriques non saisies restent vides. Le CSV est en lecture seule : la ré-importation reste l'apanage du backup JSON.
 - **Rappel conditionnel** : l'heure est réglable dans **Règles → Règles de rédaction** (par défaut 08:50) et les changements sont tracés. Le Dashboard affiche le post de 9h à partir de cette heure s'il n'est pas marqué publié, puis signale le retard après 9h. C'est un rappel **dans l'app uniquement** : aucune notification externe et toujours aucune publication automatique.
 
+## Refonte UI et médias (V8)
+
+**Design** : palette sombre unie sans dégradés, surfaces sans lisérés décoratifs, navigation groupée (Piloter, Créer, Contrôler, Référence), dashboard recentré sur le prochain post, les chiffres utiles, la semaine et les actions. Les comparaisons de mesure sont typographiques plutôt que des graphiques.
+
+**Aperçus live** : dans l'éditeur, l'onglet **Aperçu live** montre le post tel qu'il pourra apparaître sur LinkedIn, Facebook, X, YouTube Shorts et TikTok, avec la police choisie. Le rendu reste indicatif : chaque application conserve sa mise en page exacte.
+
+**Vidéos courtes** : chaque post possède un volet **YouTube Shorts** et **TikTok** (légende, script/storyboard, hashtags, durée 30 à 90 s, format vertical 9:16). Le contenu est persisté avec le post ; tournage et publication restent manuels.
+
+**Mise en forme et polices** : les zones de texte proposent gras, italique, gras italique, souligné, barré et monospace sur la sélection, via des caractères Unicode (pas de HTML/Markdown). Leur affichage varie selon les appareils et les plateformes. Cinq polices gratuites (Inter, Roboto, Montserrat, Open Sans, JetBrains Mono) sont disponibles pour les aperçus et les visuels ; elles ne prétendent pas changer la police affichée par les plateformes.
+
 ## Commandes
 
 ```bash
@@ -93,6 +103,7 @@ npm run check:drafts # vérifie les versions de texte par plateforme
 npm run check:csv    # vérifie l'échappement et la structure de l'export CSV
 npm run check:week   # vérifie les bornes de semaine et le reste à faire
 npm run check:reminder # vérifie le rappel conditionnel de 9h
+npm run check:media  # vérifie polices, mise en forme Unicode et vidéos courtes
 npm run verify         # typecheck + tous les contrôles + build
 ```
 
@@ -113,6 +124,11 @@ src/
   lib/week.ts             semaine, reste à faire, cibles de texte
   lib/exportCsv.ts        export CSV échappé (BOM, CRLF)
   lib/reminder.ts         rappel conditionnel du post de 9h
+  lib/fonts.ts            polices gratuites des aperçus
+  lib/textFormat.ts       mise en forme Unicode des sélections
+  lib/shorts.ts           contenus YouTube Shorts et TikTok
+  views/Dashboard.tsx     dashboard repensé
+  views/PostMedia.tsx     édition enrichie, aperçus live et vidéos courtes
   data/initialData.ts     18 séries, 9 récits, 5 thèmes, idées, programme initial
   store.tsx               état, génération, métriques, suggestions ignorées
   App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels, mesure
@@ -126,6 +142,7 @@ scripts/check-drafts.ts contrôle des versions de texte
 scripts/check-csv.ts    contrôle de l'export CSV
 scripts/check-week.ts   contrôle des semaines et du reste à faire
 scripts/check-reminder.ts contrôle du rappel conditionnel
+scripts/check-media.ts  contrôle des polices, du formatage et des vidéos courtes
 ```
 
 ## État actuel
@@ -139,13 +156,14 @@ scripts/check-reminder.ts contrôle du rappel conditionnel
 - ✅ Édition des idées et des séries, archivage/restauration, glisser-déposer dans le planning
 - ✅ Règles de rédaction modifiables et tracées, versions de texte par plateforme
 - ✅ Vue Semaine avec filtres, export CSV, rappel conditionnel avant 9h
-- ✅ Contrôles automatisés : programme, persistance, mesure, suggestions, drag & drop, règles, versions, semaine, CSV et rappel
+- ✅ Refonte UI, aperçus live, YouTube Shorts/TikTok, polices gratuites et mise en forme Unicode
+- ✅ Contrôles automatisés : programme, persistance, mesure, suggestions, drag & drop, règles, versions, semaine, CSV, rappel et médias
 
 ## Roadmap et limites connues
 
 Ce qui reste à faire, volontairement listé ici :
 
-- **Consolidation (V8)** : ré-import CSV (le JSON reste le format de backup), tests navigateur de bout en bout, notifications externes facultatives. Toujours aucune publication automatique.
+- **Consolidation (V9)** : ré-import CSV (le JSON reste le format de backup), tests navigateur de bout en bout, notifications externes facultatives. Toujours aucune publication automatique.
 - **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire.
 - **Récits terrain** : FS-08 et FS-09 doivent être validés (faits FortiGate et Cisco FTD) avant toute publication ; les textes complets FS-01 à FS-07 restent à rédiger.
 - **Visuels** : l'écran Visuels contient les briefs et prompts ; aucune génération d'image n'est intégrée, chaque visuel reste à produire et valider manuellement.

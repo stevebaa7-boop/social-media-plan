@@ -16,7 +16,8 @@
     "check:csv": "esbuild scripts/check-csv.ts --bundle --platform=node --format=esm --outfile=.tmp/check-csv.mjs --log-level=warning && node .tmp/check-csv.mjs",
     "check:week": "esbuild scripts/check-week.ts --bundle --platform=node --format=esm --outfile=.tmp/check-week.mjs --log-level=warning && node .tmp/check-week.mjs",
     "check:reminder": "esbuild scripts/check-reminder.ts --bundle --platform=node --format=esm --outfile=.tmp/check-reminder.mjs --log-level=warning && node .tmp/check-reminder.mjs",
-    "verify": "npm run typecheck && npm run check:plan && npm run check:storage && npm run check:engagement && npm run check:suggestions && npm run check:dnd && npm run check:rules && npm run check:drafts && npm run check:csv && npm run check:week && npm run check:reminder && npm run build"
+    "check:media": "esbuild scripts/check-media.ts --bundle --platform=node --format=esm --outfile=.tmp/check-media.mjs --log-level=warning && node .tmp/check-media.mjs",
+    "verify": "npm run typecheck && npm run check:plan && npm run check:storage && npm run check:engagement && npm run check:suggestions && npm run check:dnd && npm run check:rules && npm run check:drafts && npm run check:csv && npm run check:week && npm run check:reminder && npm run check:media && npm run build"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

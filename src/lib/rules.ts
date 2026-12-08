@@ -1,8 +1,10 @@
 import { AppRules, RuleChange } from '../types';
 import { isValidReminderTime } from './reminder';
+import { isPreviewFont } from './fonts';
 
 /** V6 — editable writing rules. Defaults match the original house rules. */
 export const DEFAULT_RULES: AppRules = {
+  previewFont: 'inter',
   reminderTime: '08:50',
   charTargets: {
     linkedin: [850, 1100],
@@ -41,10 +43,12 @@ export function validateCharTargets(targets: AppRules['charTargets']): string | 
 
 export function parseRules(value: unknown): AppRules | null {
   if (typeof value !== 'object' || value === null) return null;
-  const candidate = value as { charTargets?: AppRules['charTargets']; reminderTime?: unknown };
+  const candidate = value as { charTargets?: AppRules['charTargets']; reminderTime?: unknown; previewFont?: unknown };
   if (!candidate.charTargets || validateCharTargets(candidate.charTargets) !== null) return null;
   if (candidate.reminderTime !== undefined && !isValidReminderTime(candidate.reminderTime)) return null;
+  if (candidate.previewFont !== undefined && !isPreviewFont(candidate.previewFont)) return null;
   return {
+    previewFont: isPreviewFont(candidate.previewFont) ? candidate.previewFont : DEFAULT_RULES.previewFont,
     reminderTime: isValidReminderTime(candidate.reminderTime) ? candidate.reminderTime : DEFAULT_RULES.reminderTime,
     charTargets: candidate.charTargets,
   };
@@ -75,6 +79,17 @@ export function diffRuleChanges(
       field: `Longueur ${PLATFORM_LABELS[platform]}`,
       previous: formatTarget(before),
       next: formatTarget(after),
+      reason: trimmedReason,
+    });
+  }
+
+  if (previous.previewFont !== next.previewFont) {
+    changes.push({
+      id: makeId(changes.length),
+      at,
+      field: 'Police des aperçus',
+      previous: previous.previewFont,
+      next: next.previewFont,
       reason: trimmedReason,
     });
   }

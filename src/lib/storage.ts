@@ -60,6 +60,19 @@ function isRuleChange(value: unknown): value is RuleChange {
   );
 }
 
+function isShortVideo(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.caption === 'string' &&
+    typeof value.script === 'string' &&
+    typeof value.hashtags === 'string' &&
+    typeof value.duration === 'number' &&
+    Number.isFinite(value.duration) &&
+    value.duration >= 1 &&
+    value.duration <= 600
+  );
+}
+
 function isPost(value: unknown): value is Post {
   if (!isRecord(value)) return false;
   // Optional engagement metrics (V3): validated when present.
@@ -73,6 +86,11 @@ function isPost(value: unknown): value is Post {
       (platform) => Array.isArray(drafts[platform]) && (drafts[platform] as unknown[]).every(isTextDraft),
     );
     if (!valid) return false;
+  }
+  // Optional short-video content (YouTube Shorts and TikTok).
+  if (value.shorts !== undefined) {
+    const shorts = value.shorts;
+    if (!isRecord(shorts) || !isShortVideo(shorts.youtube) || !isShortVideo(shorts.tiktok)) return false;
   }
   return (
     typeof value.id === 'string' &&

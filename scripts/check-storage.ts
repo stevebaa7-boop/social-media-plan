@@ -103,6 +103,21 @@ const invalidDrafts = JSON.parse(raw);
 invalidDrafts.posts[0].drafts = { linkedin: [{ id: 'd1', name: 'V1', text: 42, updatedAt: 'today' }], facebook: [], x: [] };
 check('non-string draft text rejected', parseState(JSON.stringify(invalidDrafts)) === null);
 
+const validShorts = JSON.parse(raw);
+validShorts.posts[0].shorts = {
+  youtube: { caption: 'Short caption', script: 'Scene 1', hashtags: '#DailyOps', duration: 45 },
+  tiktok: { caption: '', script: '', hashtags: '', duration: 60 },
+};
+const shortsRestored = parseState(JSON.stringify(validShorts));
+check('valid shorts accepted', shortsRestored?.posts[0]?.shorts?.youtube.duration === 45);
+
+const invalidShorts = JSON.parse(raw);
+invalidShorts.posts[0].shorts = {
+  youtube: { caption: 'Caption', script: '', hashtags: '', duration: 0 },
+  tiktok: { caption: '', script: '', hashtags: '', duration: 60 },
+};
+check('invalid short duration rejected', parseState(JSON.stringify(invalidShorts)) === null);
+
 const badDismissed = JSON.parse(raw);
 badDismissed.dismissedSuggestions = ['story:fs-01', 42];
 check('non-string dismissed suggestion rejected', parseState(JSON.stringify(badDismissed)) === null);

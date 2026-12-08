@@ -33,6 +33,7 @@ console.log('');
 console.log('Change history');
 
 const next = {
+  previewFont: 'inter',
   reminderTime: '08:50',
   charTargets: {
     linkedin: [700, 1000] as [number, number],
@@ -55,7 +56,7 @@ check('blank reason gets a factual fallback', reasonFallback[0]?.reason === 'Aju
 
 const multi = diffRuleChanges(
   DEFAULT_RULES,
-  { reminderTime: '08:50', charTargets: { linkedin: [700, 1000], facebook: [80, 250], x: [1, 280] } },
+  { previewFont: 'inter', reminderTime: '08:50', charTargets: { linkedin: [700, 1000], facebook: [80, 250], x: [1, 280] } },
   'Test',
   'now',
   (index) => `rule-${index}`,
@@ -73,6 +74,18 @@ check('reminder change is traced', reminderChange.length === 1 && reminderChange
 check('reminder values are traced', reminderChange[0]?.previous === '08:50' && reminderChange[0]?.next === '08:45');
 check('parseRules defaults missing reminder time', parseRules({ charTargets: DEFAULT_RULES.charTargets })?.reminderTime === '08:50');
 check('parseRules rejects invalid reminder time', parseRules({ ...DEFAULT_RULES, reminderTime: '25:00' }) === null);
+
+const fontChange = diffRuleChanges(
+  DEFAULT_RULES,
+  { ...DEFAULT_RULES, previewFont: 'roboto' },
+  'Tester Roboto',
+  'now',
+  (index) => `rule-${index}`,
+);
+check('font change is traced', fontChange.length === 1 && fontChange[0]?.field === 'Police des aperçus');
+check('font values are traced', fontChange[0]?.previous === 'inter' && fontChange[0]?.next === 'roboto');
+check('parseRules defaults missing font', parseRules({ charTargets: DEFAULT_RULES.charTargets })?.previewFont === 'inter');
+check('parseRules rejects unknown font', parseRules({ ...DEFAULT_RULES, previewFont: 'comic-sans' }) === null);
 
 console.log('');
 console.log(failures === 0 ? 'Rule checks OK' : `${failures} rule check(s) failed`);
