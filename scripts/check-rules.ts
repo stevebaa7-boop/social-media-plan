@@ -33,6 +33,7 @@ console.log('');
 console.log('Change history');
 
 const next = {
+  reminderTime: '08:50',
   charTargets: {
     linkedin: [700, 1000] as [number, number],
     facebook: [100, 300] as [number, number],
@@ -54,12 +55,24 @@ check('blank reason gets a factual fallback', reasonFallback[0]?.reason === 'Aju
 
 const multi = diffRuleChanges(
   DEFAULT_RULES,
-  { charTargets: { linkedin: [700, 1000], facebook: [80, 250], x: [1, 280] } },
+  { reminderTime: '08:50', charTargets: { linkedin: [700, 1000], facebook: [80, 250], x: [1, 280] } },
   'Test',
   'now',
   (index) => `rule-${index}`,
 );
 check('two changed platforms produce two entries', multi.length === 2);
+
+const reminderChange = diffRuleChanges(
+  DEFAULT_RULES,
+  { ...DEFAULT_RULES, reminderTime: '08:45' },
+  'Rappel un peu plus tôt',
+  'now',
+  (index) => `rule-${index}`,
+);
+check('reminder change is traced', reminderChange.length === 1 && reminderChange[0]?.field === 'Rappel quotidien');
+check('reminder values are traced', reminderChange[0]?.previous === '08:50' && reminderChange[0]?.next === '08:45');
+check('parseRules defaults missing reminder time', parseRules({ charTargets: DEFAULT_RULES.charTargets })?.reminderTime === '08:50');
+check('parseRules rejects invalid reminder time', parseRules({ ...DEFAULT_RULES, reminderTime: '25:00' }) === null);
 
 console.log('');
 console.log(failures === 0 ? 'Rule checks OK' : `${failures} rule check(s) failed`);

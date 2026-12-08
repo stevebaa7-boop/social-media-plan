@@ -71,6 +71,12 @@ Toutes ces modifications sont persistées comme le reste de l'état.
 
 Règles, historique et versions sont persistés et validés à l'import ; les backups antérieurs sans ces champs restent acceptés avec les valeurs par défaut.
 
+## Semaine, CSV et rappel (V7)
+
+- **Semaine** : navigation lundi–dimanche, filtre par série, filtre « À traiter », compteurs de reste à faire (non publiés, textes manquants par plateforme, visuels à valider, QA incomplet). Chaque post affiche ses compteurs LinkedIn/Facebook/X selon les règles V6 et s'ouvre en un clic.
+- **Export CSV** : disponible pour la semaine filtrée et pour le mois dans **Règles → Données et sauvegarde**. Fichier Excel-friendly (BOM UTF-8, CRLF, cellules échappées), avec statuts, compteurs et métriques réelles ; les métriques non saisies restent vides. Le CSV est en lecture seule : la ré-importation reste l'apanage du backup JSON.
+- **Rappel conditionnel** : l'heure est réglable dans **Règles → Règles de rédaction** (par défaut 08:50) et les changements sont tracés. Le Dashboard affiche le post de 9h à partir de cette heure s'il n'est pas marqué publié, puis signale le retard après 9h. C'est un rappel **dans l'app uniquement** : aucune notification externe et toujours aucune publication automatique.
+
 ## Commandes
 
 ```bash
@@ -84,7 +90,10 @@ npm run check:suggestions # vérifie sources, exclusions, priorités et conversi
 npm run check:dnd    # vérifie les identifiants de glisser-déposer du planning
 npm run check:rules  # vérifie les cibles de longueur et l'historique des règles
 npm run check:drafts # vérifie les versions de texte par plateforme
-npm run verify         # typecheck + check:plan + check:storage + check:engagement + check:suggestions + check:dnd + check:rules + check:drafts + build
+npm run check:csv    # vérifie l'échappement et la structure de l'export CSV
+npm run check:week   # vérifie les bornes de semaine et le reste à faire
+npm run check:reminder # vérifie le rappel conditionnel de 9h
+npm run verify         # typecheck + tous les contrôles + build
 ```
 
 ## Structure
@@ -101,6 +110,9 @@ src/
   lib/dnd.ts              identifiants de glisser-déposer du planning
   lib/rules.ts            règles de rédaction, validation, historique des changements
   lib/drafts.ts           versions de texte par plateforme
+  lib/week.ts             semaine, reste à faire, cibles de texte
+  lib/exportCsv.ts        export CSV échappé (BOM, CRLF)
+  lib/reminder.ts         rappel conditionnel du post de 9h
   data/initialData.ts     18 séries, 9 récits, 5 thèmes, idées, programme initial
   store.tsx               état, génération, métriques, suggestions ignorées
   App.tsx                 dashboard, planning, bibliothèque, éditeur, QA, visuels, mesure
@@ -111,6 +123,9 @@ scripts/check-suggestions.ts contrôle du moteur de suggestions
 scripts/check-dnd.ts    contrôle des identifiants de glisser-déposer
 scripts/check-rules.ts  contrôle des règles de rédaction
 scripts/check-drafts.ts contrôle des versions de texte
+scripts/check-csv.ts    contrôle de l'export CSV
+scripts/check-week.ts   contrôle des semaines et du reste à faire
+scripts/check-reminder.ts contrôle du rappel conditionnel
 ```
 
 ## État actuel
@@ -123,13 +138,14 @@ scripts/check-drafts.ts contrôle des versions de texte
 - ✅ Suggestions traçables à partir des idées, récits et thèmes, avec ajout en un clic et ignore persistant
 - ✅ Édition des idées et des séries, archivage/restauration, glisser-déposer dans le planning
 - ✅ Règles de rédaction modifiables et tracées, versions de texte par plateforme
-- ✅ Contrôles automatisés : programme, persistance, mesure, suggestions, drag & drop, règles et versions
+- ✅ Vue Semaine avec filtres, export CSV, rappel conditionnel avant 9h
+- ✅ Contrôles automatisés : programme, persistance, mesure, suggestions, drag & drop, règles, versions, semaine, CSV et rappel
 
 ## Roadmap et limites connues
 
 Ce qui reste à faire, volontairement listé ici :
 
-- **Vues personnelles (V7)** : vues par série et par plateforme, liste « cette semaine », export CSV et rappel conditionnel avant 9h prévus par le document.
+- **Consolidation (V8)** : ré-import CSV (le JSON reste le format de backup), tests navigateur de bout en bout, notifications externes facultatives. Toujours aucune publication automatique.
 - **Comparaison par format** : la mesure compare aujourd'hui les créneaux et les séries (les formats sont décrits au niveau de la série). Saisir le format exact de chaque post pour le comparer individuellement reste à faire.
 - **Récits terrain** : FS-08 et FS-09 doivent être validés (faits FortiGate et Cisco FTD) avant toute publication ; les textes complets FS-01 à FS-07 restent à rédiger.
 - **Visuels** : l'écran Visuels contient les briefs et prompts ; aucune génération d'image n'est intégrée, chaque visuel reste à produire et valider manuellement.

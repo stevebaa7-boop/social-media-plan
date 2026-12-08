@@ -11,6 +11,8 @@ export interface TextDraft {
 }
 
 export interface AppRules {
+  /** Conditional in-app reminder for the 9h post (V7), HH:MM local time. */
+  reminderTime: string;
   charTargets: {
     linkedin: [number, number];
     facebook: [number, number];
@@ -118,4 +120,4 @@ export interface QACheck {
   description: string;
 }
 
-export type ViewType = 'dashboard' | 'planning' | 'series' | 'ideas' | 'editor' | 'qa' | 'visuals' | 'metrics' | 'roadmap' | 'settings';
+export type ViewType = 'dashboard' | 'week' | 'planning' | 'series' | 'ideas' | 'editor' | 'qa' | 'visuals' | 'metrics' | 'roadmap' | 'settings';

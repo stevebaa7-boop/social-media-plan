@@ -11,6 +11,7 @@ import {
 import { todayISO } from './lib/date';
 import { emptyMetrics } from './lib/engagement';
 import { DEFAULT_RULES, diffRuleChanges, validateCharTargets } from './lib/rules';
+import { isValidReminderTime } from './lib/reminder';
 import { deleteDraft, saveDraft } from './lib/drafts';
 import { clearState, loadState, saveState, PersistedState } from './lib/storage';
 
@@ -233,6 +234,7 @@ function reducer(state: AppState, action: Action): AppState {
     }
     case 'UPDATE_RULES': {
       if (validateCharTargets(action.payload.rules.charTargets) !== null) return state;
+      if (!isValidReminderTime(action.payload.rules.reminderTime)) return state;
       const at = new Date().toISOString();
       const changes = diffRuleChanges(
         state.rules,

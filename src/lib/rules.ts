@@ -1,7 +1,9 @@
 import { AppRules, RuleChange } from '../types';
+import { isValidReminderTime } from './reminder';
 
 /** V6 — editable writing rules. Defaults match the original house rules. */
 export const DEFAULT_RULES: AppRules = {
+  reminderTime: '08:50',
   charTargets: {
     linkedin: [850, 1100],
     facebook: [100, 300],
@@ -39,9 +41,13 @@ export function validateCharTargets(targets: AppRules['charTargets']): string | 
 
 export function parseRules(value: unknown): AppRules | null {
   if (typeof value !== 'object' || value === null) return null;
-  const candidate = value as { charTargets?: AppRules['charTargets'] };
+  const candidate = value as { charTargets?: AppRules['charTargets']; reminderTime?: unknown };
   if (!candidate.charTargets || validateCharTargets(candidate.charTargets) !== null) return null;
-  return { charTargets: candidate.charTargets };
+  if (candidate.reminderTime !== undefined && !isValidReminderTime(candidate.reminderTime)) return null;
+  return {
+    reminderTime: isValidReminderTime(candidate.reminderTime) ? candidate.reminderTime : DEFAULT_RULES.reminderTime,
+    charTargets: candidate.charTargets,
+  };
 }
 
 export function formatTarget(target: [number, number]): string {
@@ -69,6 +75,17 @@ export function diffRuleChanges(
       field: `Longueur ${PLATFORM_LABELS[platform]}`,
       previous: formatTarget(before),
       next: formatTarget(after),
+      reason: trimmedReason,
+    });
+  }
+
+  if (previous.reminderTime !== next.reminderTime) {
+    changes.push({
+      id: makeId(changes.length),
+      at,
+      field: 'Rappel quotidien',
+      previous: previous.reminderTime,
+      next: next.reminderTime,
       reason: trimmedReason,
     });
   }

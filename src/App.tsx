@@ -3,13 +3,24 @@ import { AppProvider, useApp, getMonthPosts, getPostMetrics } from './store';
 import { ViewType, Series, Post, AppRules, PlatformKey } from './types';
 import { QA_CHECKS } from './data/initialData';
 import { comparePosts, detectGaps } from './lib/generateProgram';
-import { formatMonthFr, todayISO } from './lib/date';
+import { WEEKDAY_NAMES_FR, formatMonthFr, getWeekday, todayISO } from './lib/date';
 import { parseState, serializeState } from './lib/storage';
 import { downloadText } from './lib/files';
 import { monthToMarkdown } from './lib/exportMarkdown';
 import { ideaFromSuggestion, suggestIdeas } from './lib/suggestions';
 import { parsePostDragId, parseSlotDropId, postDragId, slotDropId } from './lib/dnd';
 import { validateCharTargets } from './lib/rules';
+import { getDailyReminder, isValidReminderTime } from './lib/reminder';
+import { postsToCsv } from './lib/exportCsv';
+import {
+  formatWeekRangeFr,
+  isWithinTarget,
+  postsForWeek,
+  shiftWeek,
+  weekDates,
+  weekStartFor,
+  weekTasks,
+} from './lib/week';
 import {
   DndContext,
   DragOverlay,
@@ -39,7 +50,7 @@ import {
   LayoutDashboard, Calendar, Layers, Lightbulb, Edit3,
   ShieldCheck, Image, Map, Settings, Menu, X, ChevronRight,
   Sparkles, AlertTriangle, CheckCircle2,
-  Download, Upload, RotateCcw, Database, BarChart3
+  Download, Upload, RotateCcw, Database, BarChart3, CalendarDays
 } from 'lucide-react';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -62,6 +73,7 @@ function Sidebar() {
 
   const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
     { view: 'dashboard', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
+    { view: 'week', icon: <CalendarDays size={20} />, label: 'Semaine' },
     { view: 'planning', icon: <Calendar size={20} />, label: 'Planning' },
     { view: 'series', icon: <Layers size={20} />, label: `Séries (${state.series.length})` },
     { view: 'ideas', icon: <Lightbulb size={20} />, label: 'Bibliothèque' },
@@ -129,6 +141,13 @@ function Dashboard() {
   const nextPost = [...state.posts]
     .filter(p => p.status !== 'published' && p.date >= today)
     .sort(comparePosts)[0];
+  const now = new Date();
+  const reminder = getDailyReminder(
+    state.posts,
+    today,
+    now.getHours() * 60 + now.getMinutes(),
+    state.rules.reminderTime,
+  );
 
   const attentionPoints: string[] = [];
   const postsNeedingText = monthPosts.filter(p => !p.platforms.linkedin.text && p.status === 'draft').length;
@@ -203,6 +222,26 @@ function Dashboard() {
           </button>
         </div>
       </div>
+
+      {/* Conditional 9h reminder */}
+      {reminder && (
+        <div className={`rounded-xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
+          reminder.late ? 'bg-[#F59E0B]/5 border-[#F59E0B]/30' : 'bg-[#2BD9C5]/5 border-[#2BD9C5]/30'
+        }`}>
+          <div>
+            <p className={`text-sm font-medium ${reminder.late ? 'text-[#F59E0B]' : 'text-[#2BD9C5]'}`}>
+              {reminder.late ? 'Le post de 9h n\'est pas marqué publié' : 'Rappel : le post de 9h approche'}
+            </p>
+            <p className="text-xs text-[#94A3B8] mt-1">{reminder.post.title} · publication toujours manuelle.</p>
+          </div>
+          <button
+            onClick={() => dispatch({ type: 'SELECT_POST', payload: reminder.post.id })}
+            className="px-3 py-1.5 bg-[#1E2A4A] text-white rounded-lg text-xs hover:bg-[#2BD9C5]/20"
+          >
+            Ouvrir le post
+          </button>
+        </div>
+      )}
 
       {/* Key metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
@@ -314,6 +353,7 @@ function Dashboard() {
       {/* Quick access */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
+          { view: 'week' as ViewType, label: 'Semaine', icon: <CalendarDays size={18} /> },
           { view: 'planning' as ViewType, label: 'Planning', icon: <Calendar size={18} /> },
           { view: 'series' as ViewType, label: 'Séries', icon: <Layers size={18} /> },
           { view: 'ideas' as ViewType, label: 'Bibliothèque', icon: <Lightbulb size={18} /> },
@@ -334,6 +374,141 @@ function Dashboard() {
             <ChevronRight size={14} className="text-[#94A3B8] ml-auto" />
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function WeekView() {
+  const { state, dispatch } = useApp();
+  const [weekStart, setWeekStart] = useState(() => weekStartFor(todayISO()));
+  const [seriesFilter, setSeriesFilter] = useState('all');
+  const [pendingOnly, setPendingOnly] = useState(false);
+
+  const allWeekPosts = postsForWeek(state.posts, weekStart);
+  const tasks = weekTasks(allWeekPosts);
+  const filtered = allWeekPosts.filter(post =>
+    (seriesFilter === 'all' || post.seriesId === seriesFilter) &&
+    (!pendingOnly || post.status !== 'published'),
+  );
+
+  const platformChip = (post: Post, platform: PlatformKey, label: string) => {
+    const content = post.platforms[platform];
+    const within = isWithinTarget(post, platform, state.rules);
+    return (
+      <span className={`px-1.5 py-0.5 rounded text-[10px] ${
+        content.text.trim() === ''
+          ? 'bg-[#1E2A4A] text-[#94A3B8]/60'
+          : within
+            ? 'bg-[#10B981]/10 text-[#10B981]'
+            : 'bg-[#F59E0B]/10 text-[#F59E0B]'
+      }`}>
+        {label} {content.charCount}
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Cette semaine</h1>
+          <p className="text-[#94A3B8] text-sm mt-1">{formatWeekRangeFr(weekStart)} · {filtered.length} posts affichés</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setWeekStart(shiftWeek(weekStart, -1))} className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white">←</button>
+          <button onClick={() => setWeekStart(weekStartFor(todayISO()))} className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-xs hover:text-white">Aujourd'hui</button>
+          <button onClick={() => setWeekStart(shiftWeek(weekStart, 1))} className="px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white">→</button>
+        </div>
+      </div>
+
+      {/* Remaining work */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <p className="text-xs text-[#94A3B8]">Posts</p>
+          <p className="text-xl font-bold text-white mt-1">{tasks.posts}</p>
+        </div>
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <p className="text-xs text-[#94A3B8]">Non publiés</p>
+          <p className={`text-xl font-bold mt-1 ${tasks.unpublished > 0 ? 'text-[#F59E0B]' : 'text-[#10B981]'}`}>{tasks.unpublished}</p>
+        </div>
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <p className="text-xs text-[#94A3B8]">Textes manquants</p>
+          <p className="text-xs text-white mt-2">LI {tasks.missingLinkedin} · FB {tasks.missingFacebook} · X {tasks.missingX}</p>
+        </div>
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <p className="text-xs text-[#94A3B8]">Visuels à valider</p>
+          <p className={`text-xl font-bold mt-1 ${tasks.visualsToValidate > 0 ? 'text-[#8B5CF6]' : 'text-[#10B981]'}`}>{tasks.visualsToValidate}</p>
+        </div>
+        <div className="bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+          <p className="text-xs text-[#94A3B8]">QA incomplet</p>
+          <p className={`text-xl font-bold mt-1 ${tasks.qaIncomplete > 0 ? 'text-[#F59E0B]' : 'text-[#10B981]'}`}>{tasks.qaIncomplete}</p>
+        </div>
+      </div>
+
+      {/* Filters + export */}
+      <div className="flex flex-wrap items-center gap-3 bg-[#111C44] rounded-xl p-4 border border-[#1E2A4A]">
+        <select
+          value={seriesFilter}
+          onChange={e => setSeriesFilter(e.target.value)}
+          className="bg-[#0D1530] border border-[#1E2A4A] rounded-lg px-3 py-2 text-xs text-white outline-none"
+        >
+          <option value="all">Toutes les séries</option>
+          {state.series.map(series => <option key={series.id} value={series.id}>{series.name}</option>)}
+        </select>
+        <label className="flex items-center gap-2 text-xs text-[#94A3B8]">
+          <input type="checkbox" checked={pendingOnly} onChange={e => setPendingOnly(e.target.checked)} className="accent-[#2BD9C5]" />
+          À traiter uniquement (non publiés)
+        </label>
+        <button
+          onClick={() => downloadText(`dailyops-semaine-${weekStart}.csv`, postsToCsv(filtered, state.series), 'text/csv')}
+          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-xs hover:text-white"
+        >
+          <Download size={13} /> Export CSV
+        </button>
+      </div>
+
+      {/* Week list */}
+      <div className="space-y-3">
+        {weekDates(weekStart).map(date => {
+          const dayPosts = filtered.filter(post => post.date === date);
+          return (
+            <div key={date} className="bg-[#111C44] rounded-xl border border-[#1E2A4A] overflow-hidden">
+              <div className="flex items-center gap-2 px-4 py-2 bg-[#0D1530]">
+                <span className="text-xs font-medium text-white">{WEEKDAY_NAMES_FR[getWeekday(date)]}</span>
+                <span className="text-xs text-[#94A3B8]">{date}</span>
+                <span className="text-[10px] text-[#94A3B8] ml-auto">{dayPosts.length} posts</span>
+              </div>
+              {dayPosts.length === 0 ? (
+                <p className="px-4 py-3 text-[10px] text-[#94A3B8]/50 italic">Aucun post affiché</p>
+              ) : (
+                <div className="divide-y divide-[#1E2A4A]">
+                  {dayPosts.map(post => (
+                    <button
+                      key={post.id}
+                      onClick={() => dispatch({ type: 'SELECT_POST', payload: post.id })}
+                      className="w-full text-left px-4 py-3 hover:bg-[#2BD9C5]/5 transition-colors"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] text-[#94A3B8]">{post.slot === 'morning' ? '9h' : 'PM'}</span>
+                        <span className="text-xs text-white font-medium">{post.title}</span>
+                        <span className="text-[10px] text-[#2BD9C5]">{state.series.find(s => s.id === post.seriesId)?.name}</span>
+                        <span className="ml-auto text-[10px] text-[#94A3B8]">{STATUS_LABELS[post.status] ?? post.status}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        {platformChip(post, 'linkedin', 'LI')}
+                        {platformChip(post, 'facebook', 'FB')}
+                        {platformChip(post, 'x', 'X')}
+                        <span className="text-[10px] text-[#94A3B8]">QA {post.qaChecks.filter(Boolean).length}/10</span>
+                        <span className="text-[10px] text-[#8B5CF6]">Visuel : {VISUAL_LABELS[post.visualStatus]}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -1956,7 +2131,8 @@ function RoadmapView() {
               { version: 'V4', title: 'Les idées', date: 'Livré', status: 'done', desc: 'Suggestions traçables à partir des idées en réserve, récits non planifiés et angles de thèmes inutilisés. Ajout en un clic, ignore persistant, aucun sujet imposé.' },
               { version: 'V5', title: 'Édition & planning', date: 'Livré', status: 'done', desc: 'Création/édition/archivage des idées, modification des séries (jour, fréquence, pause), glisser-déposer dans le planning avec échange de créneau.' },
               { version: 'V6', title: 'Règles & brouillons', date: 'Livré', status: 'done', desc: 'Longueurs cibles modifiables avec historique tracé, versions nommées par plateforme (enregistrer, charger, supprimer).' },
-              { version: 'V7', title: 'Vues personnelles', date: 'Cycle suivant', status: 'next', desc: 'Vues par série et par plateforme, liste de la semaine, export CSV et rappel conditionnel avant 9h.' },
+              { version: 'V7', title: 'Vues personnelles', date: 'Livré', status: 'done', desc: 'Vue Semaine avec filtres et reste à faire, export CSV du mois ou de la semaine, rappel conditionnel avant 9h.' },
+              { version: 'V8', title: 'Consolidation', date: 'Cycle suivant', status: 'next', desc: 'Ré-import CSV, tests navigateur de bout en bout, notifications externes facultatives (toujours sans publication automatique).' },
             ].map(v => (
               <div key={v.version} className={`p-3 rounded-lg border ${
                 v.status === 'done' ? 'border-[#10B981]/30 bg-[#10B981]/5' :
@@ -2044,6 +2220,7 @@ function RoadmapView() {
 
 function cloneRules(rules: AppRules): AppRules {
   return {
+    reminderTime: rules.reminderTime,
     charTargets: {
       linkedin: [rules.charTargets.linkedin[0], rules.charTargets.linkedin[1]],
       facebook: [rules.charTargets.facebook[0], rules.charTargets.facebook[1]],
@@ -2060,19 +2237,20 @@ function SettingsView() {
   const [ruleReason, setRuleReason] = useState('');
   const [ruleMessage, setRuleMessage] = useState<string | null>(null);
   const rulesError = validateCharTargets(rulesDraft.charTargets);
+  const reminderError = !isValidReminderTime(rulesDraft.reminderTime);
 
   const setTarget = (platform: PlatformKey, index: 0 | 1, raw: string) => {
     const parsed = Math.floor(Number(raw));
     setRulesDraft(current => {
       const target: [number, number] = [...current.charTargets[platform]];
       target[index] = Number.isFinite(parsed) ? parsed : 0;
-      return { charTargets: { ...current.charTargets, [platform]: target } };
+      return { ...current, charTargets: { ...current.charTargets, [platform]: target } };
     });
   };
 
   const saveRules = () => {
-    if (rulesError) {
-      setRuleMessage(rulesError);
+    if (rulesError || reminderError) {
+      setRuleMessage(rulesError ?? 'Rappel : format HH:MM attendu, entre 00:00 et 23:59.');
       return;
     }
     dispatch({ type: 'UPDATE_RULES', payload: { rules: rulesDraft, reason: ruleReason } });
@@ -2101,6 +2279,12 @@ function SettingsView() {
     const markdown = monthToMarkdown(state.selectedMonth, state.posts, state.series, state.weeklyThemes);
     downloadText(`dailyops-planning-${state.selectedMonth}.md`, markdown, 'text/markdown');
     setImportMessage('Planning Markdown exporté.');
+  };
+
+  const handleExportCsv = () => {
+    const csv = postsToCsv(getMonthPosts(state), state.series);
+    downloadText(`dailyops-planning-${state.selectedMonth}.csv`, csv, 'text/csv');
+    setImportMessage('Export CSV du mois généré.');
   };
 
   const handleImport = async (file: File) => {
@@ -2189,6 +2373,21 @@ function SettingsView() {
             </div>
           ))}
         </div>
+        <div className="mt-3 bg-[#0D1530] rounded-lg p-3">
+          <label className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-[#94A3B8]">Rappel conditionnel du post de 9h</span>
+            <input
+              type="time"
+              value={rulesDraft.reminderTime}
+              onChange={e => setRulesDraft(current => ({ ...current, reminderTime: e.target.value }))}
+              className="bg-[#111C44] border border-[#1E2A4A] rounded px-2 py-1 text-xs text-white outline-none focus:border-[#2BD9C5]/50"
+            />
+          </label>
+          <p className="text-[10px] text-[#94A3B8] mt-1">
+            Le Dashboard affiche un rappel à partir de cette heure si le post de 9h n'est pas marqué publié. Aucune notification externe.
+          </p>
+          {reminderError && <p className="text-[10px] text-[#F59E0B] mt-1">Format HH:MM attendu.</p>}
+        </div>
         <label className="block mt-3">
           <span className="text-xs text-[#94A3B8]">Raison du changement (tracée dans l'historique)</span>
           <input
@@ -2239,7 +2438,7 @@ function SettingsView() {
           </div>
         </div>
 
-        <div className="mt-4 grid md:grid-cols-3 gap-2">
+        <div className="mt-4 grid md:grid-cols-4 gap-2">
           <button
             onClick={handleExportJson}
             className="flex items-center justify-center gap-2 px-3 py-2 bg-[#2BD9C5] text-[#0A1128] rounded-lg text-sm font-medium hover:bg-[#2BD9C5]/90"
@@ -2251,6 +2450,12 @@ function SettingsView() {
             className="flex items-center justify-center gap-2 px-3 py-2 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
           >
             <Download size={15} /> Planning Markdown
+          </button>
+          <button
+            onClick={handleExportCsv}
+            className="flex items-center justify-center gap-2 px-3 py-2 bg-[#1E2A4A] text-[#94A3B8] rounded-lg text-sm hover:text-white"
+          >
+            <Download size={15} /> Export CSV
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
@@ -2344,6 +2549,7 @@ function MainContent() {
 
   const views: Record<ViewType, React.ReactNode> = {
     dashboard: <Dashboard />,
+    week: <WeekView />,
     planning: <Planning />,
     series: <SeriesView />,
     ideas: <IdeasLibrary />,
